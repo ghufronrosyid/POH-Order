@@ -1,0 +1,6 @@
+{
+  "name": "POH Order Admin",
+  "description": "Aplikasi admin toko POH Order dengan desain modern dark glass untuk kelola pesanan, verifikasi pembayaran AI, produk, chat AI, laporan, dan pengaturan toko.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,762 @@
+package com.example.ui.screens
+
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.example.data.model.Order
+import com.example.data.model.OrderStatus
+import com.example.data.model.OrderType
+import com.example.data.model.formatIsoToWib
+import com.example.data.model.resolvePohImageUrl
+import com.example.data.network.PohNetworkProvider
+import com.example.ui.icons.PohIcons
+import com.example.ui.theme.GlassCard
+import com.example.ui.theme.GlassEmptyState
+import com.example.ui.theme.GlassIconBadge
+import com.example.ui.theme.GlassInnerBox
+import com.example.ui.theme.GlassPrimaryButton
+import com.example.ui.theme.GlassSearchBar
+import com.example.ui.theme.GlassTextField
+import com.example.ui.theme.InteractiveMapPinCard
+import com.example.ui.theme.MonoMetricLarge
+import com.example.ui.theme.MonoMetricSmall
+import com.example.ui.theme.PohBorderGlass
+import com.example.ui.theme.PohBorderSubtle
+import com.example.ui.theme.PohCharcoalDeep
+import com.example.ui.theme.PohDanger
+import com.example.ui.theme.PohGlassFill
+import com.example.ui.theme.PohMint
+import com.example.ui.theme.PohSurfaceElevated
+import com.example.ui.theme.PohTealAccent
+import com.example.ui.theme.PohTealPrimary
+import com.example.ui.theme.PohTextMuted
+import com.example.ui.theme.PohTextPrimary
+import com.example.ui.theme.PohTextSecondary
+import com.example.ui.theme.StatusPill
+import com.example.ui.theme.SubScreenTopBar
+import com.example.ui.theme.formatRupiah
+import com.example.viewmodel.PohAdminUiState
+import java.util.Locale
+
+@Composable
+fun PesananScreen(
+    state: PohAdminUiState,
+    onRefresh: () -> Unit,
+    onSelectFilter: (OrderStatus?) -> Unit,
+    onSearchChange: (String) -> Unit,
+    onOpenOrder: (String) -> Unit,
+    onCloseOrder: () -> Unit,
+    onUpdateStatus: (String, OrderStatus, String?) -> Unit,
+    onShowMessage: (String) -> Unit
+) {
+    val selectedOrder = state.orders.find { it.id == state.selectedOrderId }
+
+    if (selectedOrder != null) {
+        OrderDetailView(
+            order = selectedOrder,
+            isMutating = state.isMutating,
+            onBack = onCloseOrder,
+            onUpdateStatus = { newStatus, reason -> onUpdateStatus(selectedOrder.id, newStatus, reason) },
+            onShowMessage = onShowMessage
+        )
+        return
+    }
+
+    val filteredOrders = state.orders.filter { order ->
+        val q = state.orderSearchQuery.trim()
+        q.isEmpty() ||
+            order.customerName.contains(q, ignoreCase = true) ||
+            order.code.contains(q, ignoreCase = true) ||
+            (order.tableNumber?.contains(q, ignoreCase = true) == true)
+    }
+
+    val totalCount = state.orderCounts[""] ?: state.orders.size
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 120.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (state.isOrdersLoading) {
+            item {
+                LinearProgressIndicator(
+                    color = PohMint,
+                    trackColor = PohGlassFill,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(50))
+                )
+            }
+        }
+
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "Daftar Pesanan",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = PohTextPrimary
+                        )
+                        Text(
+                            text = "$totalCount total pesanan tercatat",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PohTextSecondary
+                        )
+                    }
+                    Surface(
+                        onClick = onRefresh,
+                        shape = CircleShape,
+                        color = PohGlassFill,
+                        border = BorderStroke(1.dp, PohBorderGlass),
+                        modifier = Modifier
+                            .size(44.dp)
+                            .testTag("refresh_orders_button")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(PohIcons.Refresh, contentDescription = "Muat ulang pesanan", tint = PohMint, modifier = Modifier.size(19.dp))
+                        }
+                    }
+                }
+
+                GlassSearchBar(
+                    query = state.orderSearchQuery,
+                    onQueryChange = onSearchChange,
+                    placeholder = "Cari nama, kode POH-XXXXXXXX, atau meja...",
+                    tag = "order_search_input"
+                )
+
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        OrderFilterChip(
+                            label = "Semua",
+                            count = totalCount,
+                            selected = state.orderFilter == null,
+                            onClick = { onSelectFilter(null) }
+                        )
+                    }
+                    items(OrderStatus.entries) { status ->
+                        val count = state.orderCounts[status.apiValue] ?: 0
+                        OrderFilterChip(
+                            label = status.label,
+                            count = count,
+                            selected = state.orderFilter == status,
+                            onClick = { onSelectFilter(status) }
+                        )
+                    }
+                }
+            }
+        }
+
+        if (filteredOrders.isEmpty() && !state.isOrdersLoading) {
+            item {
+                GlassEmptyState(
+                    icon = PohIcons.Receipt,
+                    title = "Belum Ada Pesanan",
+                    subtitle = "Tidak ditemukan pesanan untuk filter atau pencarian ini."
+                )
+            }
+        } else {
+            items(filteredOrders, key = { it.id }) { order ->
+                OrderListCard(
+                    order = order,
+                    onClick = { onOpenOrder(order.id) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OrderFilterChip(
+    label: String,
+    count: Int,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = if (selected) PohTealPrimary else PohGlassFill,
+        border = BorderStroke(1.dp, if (selected) PohMint else PohBorderGlass),
+        modifier = Modifier
+            .height(38.dp)
+            .testTag("order_filter_${label.lowercase()}")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (selected) PohCharcoalDeep else PohTextSecondary,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+            )
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        if (selected) PohCharcoalDeep.copy(alpha = 0.22f)
+                        else PohTealPrimary.copy(alpha = 0.22f)
+                    )
+                    .padding(horizontal = 6.dp, vertical = 1.dp)
+            ) {
+                Text(
+                    text = "$count",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (selected) PohCharcoalDeep else PohMint
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OrderListCard(
+    order: Order,
+    onClick: () -> Unit
+) {
+    val status = order.statusEnum
+    val type = order.typeEnum
+    val (statusColor, statusBg) = orderStatusStyle(status)
+    val typeIcon = orderTypeIcon(type)
+
+    GlassCard(
+        contentPadding = PaddingValues(15.dp),
+        highlightBorder = status == OrderStatus.BARU || status == OrderStatus.MENUNGGU_VERIFIKASI,
+        onClick = onClick,
+        modifier = Modifier.testTag("order_card_${order.id}")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = order.code,
+                    style = MonoMetricSmall,
+                    color = PohMint,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "• ${formatIsoToWib(order.createdAt, includeDate = false)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PohTextMuted
+                )
+            }
+            StatusPill(text = status.label, color = statusColor, backgroundColor = statusBg)
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = order.customerName.ifBlank { "Pelanggan" },
+                    style = MaterialTheme.typography.titleMedium,
+                    color = PohTextPrimary
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val distLabel = order.distanceKm?.let { String.format(Locale.US, " • %.1f km", it) }.orEmpty()
+                    StatusPill(
+                        text = when (type) {
+                            OrderType.DELIVERY -> "Delivery$distLabel"
+                            OrderType.DINE_IN -> "Dine-in • ${order.tableNumber ?: "Meja -"}"
+                            OrderType.PICKUP -> "Takeaway"
+                        },
+                        color = PohTealAccent,
+                        icon = typeIcon
+                    )
+                    StatusPill(
+                        text = order.paymentMethod,
+                        color = PohTextSecondary,
+                        backgroundColor = Color(0x33FFFFFF)
+                    )
+                }
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = formatRupiah(order.subtotal.toLong()),
+                    style = MonoMetricSmall,
+                    color = PohTextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "${order.items.sumOf { it.qty }} item",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = PohTextMuted
+                )
+            }
+        }
+
+        if (!order.deliveryAddress.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = PohIcons.MapPin,
+                    contentDescription = null,
+                    tint = PohTextMuted,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = order.deliveryAddress,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PohTextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OrderDetailView(
+    order: Order,
+    isMutating: Boolean,
+    onBack: () -> Unit,
+    onUpdateStatus: (OrderStatus, String?) -> Unit,
+    onShowMessage: (String) -> Unit
+) {
+    BackHandler(onBack = onBack)
+    val context = LocalContext.current
+    val status = order.statusEnum
+    val type = order.typeEnum
+    val (statusColor, statusBg) = orderStatusStyle(status)
+    val allowedNext = status.allowedNextStatuses()
+
+    var showCancelDialog by remember { mutableStateOf(false) }
+    var cancelReason by remember { mutableStateOf("") }
+    var showProofZoom by remember { mutableStateOf(false) }
+
+    val proofFullUrl = resolvePohImageUrl(order.paymentProofUrl)
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 120.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            SubScreenTopBar(
+                title = order.code,
+                subtitle = "${order.customerName} • ${formatIsoToWib(order.createdAt)}",
+                onBack = onBack,
+                trailing = {
+                    StatusPill(text = status.label, color = statusColor, backgroundColor = statusBg)
+                }
+            )
+        }
+
+        // Order Type & Customer Card
+        item {
+            GlassCard(highlightBorder = true) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        GlassIconBadge(icon = orderTypeIcon(type), tint = PohMint)
+                        Column {
+                            Text(
+                                text = type.label,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = PohTextPrimary
+                            )
+                            Text(
+                                text = when (type) {
+                                    OrderType.DELIVERY -> order.distanceKm?.let {
+                                        String.format(Locale.US, "Jarak antar %.1f km", it)
+                                    } ?: "Pengantaran Delivery"
+                                    OrderType.DINE_IN -> "Nomor Meja: ${order.tableNumber ?: "-"}"
+                                    OrderType.PICKUP -> "Ambil langsung di kasir toko"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = PohMint
+                            )
+                        }
+                    }
+                    StatusPill(
+                        text = order.paymentMethod,
+                        color = PohTealAccent,
+                        icon = PohIcons.Card
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(color = PohBorderSubtle)
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(PohIcons.User, contentDescription = null, tint = PohTextSecondary, modifier = Modifier.size(16.dp))
+                        Text(order.customerName, style = MaterialTheme.typography.bodyMedium, color = PohTextPrimary)
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(PohIcons.Phone, contentDescription = null, tint = PohMint, modifier = Modifier.size(15.dp))
+                        Text(order.customerWa, style = MonoMetricSmall, color = PohMint)
+                    }
+                }
+
+                if (type == OrderType.DINE_IN && !order.tableNumber.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    GlassInnerBox {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(PohIcons.DineIn, contentDescription = null, tint = PohMint, modifier = Modifier.size(18.dp))
+                            Text(
+                                text = "Makan di Tempat • Meja ${order.tableNumber}",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = PohMint
+                            )
+                        }
+                    }
+                }
+
+                if (type == OrderType.DELIVERY) {
+                    if (!order.deliveryAddress.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = order.deliveryAddress,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = PohTextSecondary
+                        )
+                    }
+                    if (order.deliveryLat != null && order.deliveryLng != null) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        val distText = order.distanceKm?.let { String.format(Locale.US, " (%.1f km)", it) }.orEmpty()
+                        InteractiveMapPinCard(
+                            latitude = order.deliveryLat,
+                            longitude = order.deliveryLng,
+                            label = "${order.customerName}$distText",
+                            interactive = false
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        GlassPrimaryButton(
+                            text = "Navigasi ke Lokasi$distText",
+                            icon = PohIcons.Navigation,
+                            modifier = Modifier.fillMaxWidth(),
+                            tag = "navigate_maps_button",
+                            onClick = {
+                                val geoUri = Uri.parse(
+                                    "geo:${order.deliveryLat},${order.deliveryLng}?q=${order.deliveryLat},${order.deliveryLng}(${Uri.encode(order.customerName)})"
+                                )
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, geoUri))
+                                }.onFailure {
+                                    onShowMessage("Tidak ditemukan aplikasi peta untuk navigasi")
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Proof Thumbnail Card if attached
+        if (proofFullUrl != null) {
+            item {
+                GlassCard(onClick = { showProofZoom = true }) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AsyncImage(
+                            model = proofFullUrl,
+                            imageLoader = PohNetworkProvider.imageLoader,
+                            contentDescription = "Bukti pembayaran",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(64.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .border(1.dp, PohBorderGlass, RoundedCornerShape(12.dp))
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Bukti Pembayaran Terlampir", style = MaterialTheme.typography.titleSmall, color = PohTextPrimary)
+                            Text("Ketuk untuk melihat & memperbesar bukti", style = MaterialTheme.typography.bodySmall, color = PohMint)
+                        }
+                        Icon(PohIcons.ZoomIn, contentDescription = "Perbesar", tint = PohMint, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+        }
+
+        // Order Items Card
+        item {
+            GlassCard {
+                Text("Rincian Pesanan", style = MaterialTheme.typography.titleMedium, color = PohTextPrimary)
+                Spacer(modifier = Modifier.height(10.dp))
+                order.items.forEachIndexed { idx, item ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${item.qty}x ${item.name}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = PohTextPrimary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            if (!item.notes.isNullOrBlank()) {
+                                Text(
+                                    text = "Catatan: ${item.notes}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = PohTextMuted
+                                )
+                            }
+                        }
+                        Text(
+                            text = formatRupiah((item.price.toLong()) * item.qty),
+                            style = MonoMetricSmall,
+                            color = PohTextSecondary
+                        )
+                    }
+                    if (idx < order.items.lastIndex) {
+                        HorizontalDivider(color = PohBorderSubtle)
+                    }
+                }
+
+                if (!order.notes.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    GlassInnerBox {
+                        Text(
+                            text = "Catatan Pelanggan: ${order.notes}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PohMint
+                        )
+                    }
+                }
+
+                if (!order.rejectReason.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    GlassInnerBox {
+                        Text(
+                            text = "Alasan Dibatalkan: ${order.rejectReason}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PohDanger
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(color = PohBorderGlass)
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Total Subtotal", style = MaterialTheme.typography.titleMedium, color = PohTextPrimary)
+                    Text(formatRupiah(order.subtotal.toLong()), style = MonoMetricLarge, color = PohMint)
+                }
+            }
+        }
+
+        // Strict Server State-Machine Status Panel
+        item {
+            GlassCard {
+                Text("Ubah Status Pesanan", style = MaterialTheme.typography.titleMedium, color = PohTextPrimary)
+                Spacer(modifier = Modifier.height(4.dp))
+                if (allowedNext.isEmpty()) {
+                    Text(
+                        text = "Pesanan berada pada status akhir (${status.label}) dan tidak dapat diubah lagi.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PohTextSecondary
+                    )
+                } else {
+                    Text(
+                        text = "Transisi status yang valid dari ${status.label}:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PohTextSecondary
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        allowedNext.forEach { nextStatus ->
+                            val (c, bg) = orderStatusStyle(nextStatus)
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(bg)
+                                    .border(1.dp, c.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                                    .clickable(enabled = !isMutating) {
+                                        if (nextStatus == OrderStatus.DIBATALKAN) {
+                                            cancelReason = ""
+                                            showCancelDialog = true
+                                        } else {
+                                            onUpdateStatus(nextStatus, null)
+                                        }
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                                    .testTag("change_status_${nextStatus.apiValue.lowercase()}")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (nextStatus == OrderStatus.DIBATALKAN) PohIcons.X else PohIcons.Check,
+                                        contentDescription = null,
+                                        tint = c,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = if (nextStatus == OrderStatus.DIBATALKAN) "Batalkan" else "Ubah ke ${nextStatus.label}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = c,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCancelDialog) {
+        AlertDialog(
+            onDismissRequest = { showCancelDialog = false },
+            containerColor = PohSurfaceElevated,
+            titleContentColor = PohTextPrimary,
+            textContentColor = PohTextSecondary,
+            title = { Text("Batalkan Pesanan ${order.code}?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Stok produk yang terpotong akan dikembalikan otomatis oleh server.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PohTextSecondary
+                    )
+                    GlassTextField(
+                        value = cancelReason,
+                        onValueChange = { if (it.length <= 300) cancelReason = it },
+                        label = "Alasan Pembatalan (opsional, maks 300)",
+                        placeholder = "Kosongkan untuk 'Dibatalkan admin'",
+                        singleLine = false,
+                        minLines = 2
+                    )
+                }
+            },
+            confirmButton = {
+                GlassPrimaryButton(
+                    text = "Batalkan Pesanan",
+                    icon = PohIcons.X,
+                    containerColor = PohDanger,
+                    contentColor = Color.White,
+                    onClick = {
+                        showCancelDialog = false
+                        onUpdateStatus(OrderStatus.DIBATALKAN, cancelReason)
+                    }
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showCancelDialog = false }) {
+                    Text("Kembali", color = PohTextSecondary)
+                }
+            }
+        )
+    }
+
+    if (showProofZoom && proofFullUrl != null) {
+        ZoomableNetworkProofDialog(
+            title = "Bukti Bayar ${order.code}",
+            subtitle = "${order.paymentMethod} • ${formatRupiah(order.subtotal.toLong())}",
+            imageUrl = proofFullUrl,
+            onDismiss = { showProofZoom = false }
+        )
+    }
+}

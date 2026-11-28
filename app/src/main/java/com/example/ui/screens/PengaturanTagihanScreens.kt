@@ -1,0 +1,776 @@
+package com.example.ui.screens
+
+import android.content.Context
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.example.data.model.AiFlag
+import com.example.data.model.Invoice
+import com.example.data.model.InvoiceStatus
+import com.example.data.model.formatIsoDateOnlyWib
+import com.example.data.model.resolvePohImageUrl
+import com.example.data.network.PohNetworkProvider
+import com.example.ui.icons.PohIcons
+import com.example.ui.theme.GlassCard
+import com.example.ui.theme.GlassEmptyState
+import com.example.ui.theme.GlassIconBadge
+import com.example.ui.theme.GlassInnerBox
+import com.example.ui.theme.GlassOutlinedButton
+import com.example.ui.theme.GlassPrimaryButton
+import com.example.ui.theme.GlassSwitch
+import com.example.ui.theme.GlassTextField
+import com.example.ui.theme.InteractiveMapPinCard
+import com.example.ui.theme.MonoMetricLarge
+import com.example.ui.theme.MonoMetricSmall
+import com.example.ui.theme.PohBorderGlass
+import com.example.ui.theme.PohDanger
+import com.example.ui.theme.PohDangerBg
+import com.example.ui.theme.PohGlassFill
+import com.example.ui.theme.PohInfo
+import com.example.ui.theme.PohInfoBg
+import com.example.ui.theme.PohMint
+import com.example.ui.theme.PohSuccess
+import com.example.ui.theme.PohSuccessBg
+import com.example.ui.theme.PohTealAccent
+import com.example.ui.theme.PohTextMuted
+import com.example.ui.theme.PohTextPrimary
+import com.example.ui.theme.PohTextSecondary
+import com.example.ui.theme.PohWarning
+import com.example.ui.theme.PohWarningBg
+import com.example.ui.theme.StatusPill
+import com.example.ui.theme.SubScreenTopBar
+import com.example.ui.theme.formatRupiah
+import com.example.viewmodel.PohAdminUiState
+
+// ============================================================================
+// SCREEN 10: PENGATURAN (GET/PATCH admin/pengaturan + POST admin/telegram-test)
+// ============================================================================
+@Composable
+fun PengaturanScreen(
+    state: PohAdminUiState,
+    onBack: () -> Unit,
+    onSaveSettings: (Boolean, String, String, Double?, Double?, Double?, String) -> Unit,
+    onTestTelegram: (String) -> Unit
+) {
+    BackHandler(onBack = onBack)
+
+    val p = state.tenantProfile
+    var isClosed by remember(p) { mutableStateOf(p.manuallyClosed) }
+    var openTime by remember(p) { mutableStateOf(p.openTime.orEmpty()) }
+    var closeTime by remember(p) { mutableStateOf(p.closeTime.orEmpty()) }
+    var lat by remember(p) { mutableStateOf(p.storeLat) }
+    var lng by remember(p) { mutableStateOf(p.storeLng) }
+    var radiusText by remember(p) {
+        mutableStateOf(
+            p.deliveryRadiusKm?.let {
+                if (it % 1.0 == 0.0) it.toInt().toString() else it.toString()
+            }.orEmpty()
+        )
+    }
+    var telegramChatId by remember(p) { mutableStateOf(p.telegramChatId.orEmpty()) }
+
+    val parsedRadius: Double? = radiusText.trim().takeIf { it.isNotEmpty() }?.toDoubleOrNull()
+    val displayLat = lat ?: -6.2088
+    val displayLng = lng ?: 106.8456
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 120.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        if (state.isProfileLoading || state.isMutating) {
+            item {
+                LinearProgressIndicator(
+                    color = PohMint,
+                    trackColor = PohGlassFill,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(50))
+                )
+            }
+        }
+
+        item {
+            SubScreenTopBar(
+                title = "Pengaturan Toko",
+                subtitle = "Jam operasional, lokasi pin, radius antar & Telegram",
+                onBack = onBack
+            )
+        }
+
+        // 1. Tutup Sementara Toggle
+        item {
+            GlassCard(highlightBorder = isClosed) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        GlassIconBadge(
+                            icon = PohIcons.Store,
+                            tint = if (isClosed) PohDanger else PohSuccess,
+                            bgColor = if (isClosed) PohDangerBg else PohSuccessBg
+                        )
+                        Column {
+                            Text("Tutup Sementara", style = MaterialTheme.typography.titleMedium, color = PohTextPrimary)
+                            Text(
+                                text = if (isClosed) "Pesanan baru sedang dijeda" else "Toko buka sesuai jam operasional",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (isClosed) PohDanger else PohTextSecondary
+                            )
+                        }
+                    }
+                    GlassSwitch(
+                        checked = isClosed,
+                        onCheckedChange = { isClosed = it },
+                        tag = "temp_close_toggle"
+                    )
+                }
+            }
+        }
+
+        // 2. Jam Buka / Tutup (kosong = buka 24 jam)
+        item {
+            GlassCard {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    GlassIconBadge(icon = PohIcons.Clock, tint = PohMint)
+                    Column {
+                        Text("Jam Operasional", style = MaterialTheme.typography.titleMedium, color = PohTextPrimary)
+                        Text("Format HH:MM (WIB) • Kosongkan untuk buka 24 jam", style = MaterialTheme.typography.bodySmall, color = PohTextSecondary)
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GlassTextField(
+                        value = openTime,
+                        onValueChange = { if (it.length <= 5) openTime = it },
+                        label = "Jam Buka",
+                        placeholder = "08:00",
+                        modifier = Modifier.weight(1f),
+                        tag = "open_time_input"
+                    )
+                    GlassTextField(
+                        value = closeTime,
+                        onValueChange = { if (it.length <= 5) closeTime = it },
+                        label = "Jam Tutup",
+                        placeholder = "22:00",
+                        modifier = Modifier.weight(1f),
+                        tag = "close_time_input"
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("08:00" to "21:00", "09:00" to "22:00", "" to "").forEach { (o, c) ->
+                        val chipLabel = if (o.isEmpty()) "24 Jam" else "$o–$c"
+                        Surface(
+                            onClick = {
+                                openTime = o
+                                closeTime = c
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            color = PohGlassFill,
+                            border = BorderStroke(1.dp, PohBorderGlass)
+                        ) {
+                            Text(
+                                text = chipLabel,
+                                style = MonoMetricSmall,
+                                color = PohMint,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Lokasi & Radius Antar (Map Pin + Radius KM, empty = no limit)
+        item {
+            GlassCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        GlassIconBadge(icon = PohIcons.MapPin, tint = PohTealAccent)
+                        Column {
+                            Text("Lokasi & Radius Antar", style = MaterialTheme.typography.titleMedium, color = PohTextPrimary)
+                            Text("Ketuk peta atur pin • server sinkronkan alamat otomatis", style = MaterialTheme.typography.bodySmall, color = PohTextSecondary)
+                        }
+                    }
+                    StatusPill(
+                        text = if (parsedRadius == null) "Tanpa Batas" else "${radiusText} km",
+                        color = if (parsedRadius == null) PohInfo else PohMint
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                InteractiveMapPinCard(
+                    latitude = displayLat,
+                    longitude = displayLng,
+                    label = if (lat != null && lng != null) p.name.ifBlank { "Titik Toko" } else "Belum ada pin (ketuk peta)",
+                    radiusKm = parsedRadius,
+                    interactive = true,
+                    onLocationPicked = { newLat, newLng ->
+                        lat = newLat
+                        lng = newLng
+                    }
+                )
+                if (lat != null && lng != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    GlassOutlinedButton(
+                        text = "Hapus Pin Lokasi",
+                        icon = PohIcons.X,
+                        tint = PohTextSecondary,
+                        onClick = {
+                            lat = null
+                            lng = null
+                        }
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                GlassTextField(
+                    value = radiusText,
+                    onValueChange = { input ->
+                        radiusText = input.filter { it.isDigit() || it == '.' }
+                    },
+                    label = "Radius Antar Maksimal (km, 0.1–200)",
+                    placeholder = "Kosongkan = tanpa batas",
+                    supportingText = if (parsedRadius == null) {
+                        "Kosong = Tanpa batas jarak pengiriman"
+                    } else {
+                        "Pengantaran dibatasi maksimal $radiusText km dari titik toko"
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    leadingIcon = PohIcons.Delivery,
+                    tag = "delivery_radius_input"
+                )
+            }
+        }
+
+        // 4. Notifikasi Telegram Chat ID + POST admin/telegram-test
+        item {
+            GlassCard {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    GlassIconBadge(icon = PohIcons.Send, tint = PohInfo, bgColor = PohInfoBg)
+                    Column {
+                        Text("Notifikasi Telegram", style = MaterialTheme.typography.titleMedium, color = PohTextPrimary)
+                        Text("Pastikan sudah membuka @pohagent_bot dan menekan Start", style = MaterialTheme.typography.bodySmall, color = PohTextSecondary)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                GlassTextField(
+                    value = telegramChatId,
+                    onValueChange = { input ->
+                        telegramChatId = input.filter { it.isDigit() }.take(20)
+                    },
+                    label = "Telegram Chat ID (angka, maks 20 digit)",
+                    placeholder = "123456789",
+                    leadingIcon = PohIcons.Bell,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    tag = "telegram_chat_id_input"
+                )
+
+                if (!state.lastTelegramTestMessage.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    GlassInnerBox(contentPadding = PaddingValues(10.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(PohIcons.CheckCircle, contentDescription = null, tint = PohSuccess, modifier = Modifier.size(16.dp))
+                            Text(state.lastTelegramTestMessage, style = MaterialTheme.typography.bodySmall, color = PohSuccess)
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                if (state.isTestingTelegram) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(color = PohMint, strokeWidth = 2.5.dp, modifier = Modifier.size(24.dp))
+                    }
+                } else {
+                    GlassOutlinedButton(
+                        text = "Kirim Tes Telegram",
+                        icon = PohIcons.Send,
+                        tint = PohInfo,
+                        modifier = Modifier.fillMaxWidth(),
+                        tag = "test_telegram_button",
+                        onClick = { onTestTelegram(telegramChatId) }
+                    )
+                }
+            }
+        }
+
+        // Save All Settings
+        item {
+            GlassPrimaryButton(
+                text = "Simpan Semua Pengaturan",
+                icon = PohIcons.Check,
+                enabled = !state.isMutating,
+                modifier = Modifier.fillMaxWidth(),
+                tag = "save_settings_button",
+                onClick = {
+                    onSaveSettings(
+                        isClosed,
+                        openTime,
+                        closeTime,
+                        lat,
+                        lng,
+                        parsedRadius,
+                        telegramChatId
+                    )
+                }
+            )
+        }
+    }
+}
+
+// ============================================================================
+// SCREEN 11: TAGIHAN (GET admin/billing + POST admin/billing/proof multipart)
+// Dynamic fees & payment methods from server — ZERO hardcoded pricing!
+// ============================================================================
+@Composable
+fun TagihanScreen(
+    state: PohAdminUiState,
+    onBack: () -> Unit,
+    onRefresh: () -> Unit,
+    onUploadProof: (Context, String, Uri) -> Unit
+) {
+    BackHandler(onBack = onBack)
+    val context = LocalContext.current
+    val billing = state.billing
+
+    var pendingInvoiceId by remember { mutableStateOf<String?>(null) }
+    var zoomImagePair by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+    val proofPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        val invId = pendingInvoiceId
+        if (uri != null && invId != null) {
+            onUploadProof(context, invId, uri)
+        }
+        pendingInvoiceId = null
+    }
+
+    val totalUnpaid = billing.invoices
+        .filter { it.statusEnum == InvoiceStatus.BELUM_LUNAS }
+        .sumOf { it.amount.toLong() }
+
+    val activeMethods = billing.paymentMethods
+        .filter { it.isActive }
+        .sortedBy { it.sortOrder }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 120.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        if (state.isBillingLoading || state.isMutating) {
+            item {
+                LinearProgressIndicator(
+                    color = PohMint,
+                    trackColor = PohGlassFill,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(50))
+                )
+            }
+        }
+
+        item {
+            SubScreenTopBar(
+                title = "Tagihan & Langganan",
+                subtitle = "Paket ${billing.tenant.packageName.ifBlank { "-" }} • ${billing.tenant.status.ifBlank { "-" }}",
+                onBack = onBack,
+                trailing = {
+                    Surface(
+                        onClick = onRefresh,
+                        shape = CircleShape,
+                        color = PohGlassFill,
+                        border = BorderStroke(1.dp, PohBorderGlass),
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(PohIcons.Refresh, contentDescription = "Muat ulang tagihan", tint = PohMint, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            )
+        }
+
+        // Dynamic Subscription Summary from server (monthlyFee & tenant status)
+        item {
+            GlassCard(highlightBorder = totalUnpaid > 0 || billing.tenant.billingSuspended) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (billing.tenant.packageName.isNotBlank()) {
+                                StatusPill(text = "Paket ${billing.tenant.packageName}", color = PohMint)
+                            }
+                            if (billing.tenant.status.isNotBlank()) {
+                                val stColor = when (billing.tenant.status) {
+                                    "ACTIVE" -> PohSuccess
+                                    "TRIAL" -> PohInfo
+                                    else -> PohDanger
+                                }
+                                StatusPill(text = billing.tenant.status, color = stColor)
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = if (totalUnpaid > 0) "Total Tagihan Belum Lunas" else "Semua Tagihan Lunas",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = PohTextSecondary
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = formatRupiah(totalUnpaid),
+                            style = MonoMetricLarge,
+                            color = if (totalUnpaid > 0) PohWarning else PohSuccess
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        val fee = if (billing.monthlyFee > 0) billing.monthlyFee else billing.tenant.monthlyFee
+                        Text(
+                            text = "Biaya bulanan: ${formatRupiah(fee)} / bulan",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PohTextMuted
+                        )
+                        if (!billing.tenant.trialEndsAt.isNullOrBlank()) {
+                            Text(
+                                text = "Masa percobaan hingga: ${formatIsoDateOnlyWib(billing.tenant.trialEndsAt)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = PohInfo
+                            )
+                        }
+                    }
+                    GlassIconBadge(
+                        icon = PohIcons.Money,
+                        tint = if (totalUnpaid > 0) PohWarning else PohSuccess,
+                        bgColor = if (totalUnpaid > 0) PohWarningBg else PohSuccessBg
+                    )
+                }
+            }
+        }
+
+        // Dynamic Payment Methods provided by server
+        if (activeMethods.isNotEmpty()) {
+            item {
+                GlassCard {
+                    Text("Tujuan Pembayaran Tagihan", style = MaterialTheme.typography.titleMedium, color = PohTextPrimary)
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        activeMethods.forEach { method ->
+                            GlassInnerBox {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = method.label.ifBlank { method.bankName ?: method.type },
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = PohMint
+                                        )
+                                        if (!method.accountNumber.isNullOrBlank()) {
+                                            Text(
+                                                text = "${method.bankName.orEmpty()} ${method.accountNumber}".trim(),
+                                                style = MonoMetricSmall,
+                                                color = PohTextPrimary,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                        if (!method.accountHolder.isNullOrBlank()) {
+                                            Text("a.n. ${method.accountHolder}", style = MaterialTheme.typography.bodySmall, color = PohTextSecondary)
+                                        }
+                                        if (!method.instructions.isNullOrBlank()) {
+                                            Text(method.instructions, style = MaterialTheme.typography.bodySmall, color = PohTextMuted)
+                                        }
+                                    }
+                                    val methodImg = resolvePohImageUrl(method.imageUrl)
+                                    if (methodImg != null) {
+                                        AsyncImage(
+                                            model = methodImg,
+                                            imageLoader = PohNetworkProvider.imageLoader,
+                                            contentDescription = method.label,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .size(56.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .border(1.dp, PohBorderGlass, RoundedCornerShape(10.dp))
+                                                .clickable { zoomImagePair = method.label to methodImg }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (billing.invoices.isEmpty() && !state.isBillingLoading) {
+            item {
+                GlassEmptyState(
+                    icon = PohIcons.Money,
+                    title = "Belum Ada Tagihan",
+                    subtitle = "Tagihan setup dan langganan bulanan akan tampil di sini."
+                )
+            }
+        } else {
+            items(billing.invoices, key = { it.id }) { invoice ->
+                BillingInvoiceCard(
+                    invoice = invoice,
+                    isMutating = state.isMutating,
+                    onRefresh = onRefresh,
+                    onZoomProof = { url ->
+                        zoomImagePair = (invoice.periodLabel ?: invoice.period) to url
+                    },
+                    onUploadClick = {
+                        pendingInvoiceId = invoice.id
+                        proofPicker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    }
+                )
+            }
+        }
+    }
+
+    zoomImagePair?.let { (title, url) ->
+        ZoomableNetworkProofDialog(
+            title = title,
+            subtitle = "Ketuk dua kali atau cubit untuk zoom",
+            imageUrl = url,
+            onDismiss = { zoomImagePair = null }
+        )
+    }
+}
+
+@Composable
+private fun BillingInvoiceCard(
+    invoice: Invoice,
+    isMutating: Boolean,
+    onRefresh: () -> Unit,
+    onZoomProof: (String) -> Unit,
+    onUploadClick: () -> Unit
+) {
+    val st = invoice.statusEnum
+    val (statusColor, statusBg, statusIcon) = when (st) {
+        InvoiceStatus.LUNAS -> Triple(PohSuccess, PohSuccessBg, PohIcons.CheckCircle)
+        InvoiceStatus.BELUM_LUNAS -> Triple(PohDanger, PohDangerBg, PohIcons.Alert)
+        InvoiceStatus.MENUNGGU_VERIFIKASI -> Triple(PohWarning, PohWarningBg, PohIcons.Clock)
+    }
+    val proofFullUrl = resolvePohImageUrl(invoice.proofUrl)
+    val ai = invoice.aiCheckResult
+    val aiFlag = AiFlag.fromApi(ai?.flag)
+
+    GlassCard(
+        highlightBorder = st == InvoiceStatus.BELUM_LUNAS,
+        contentPadding = PaddingValues(15.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                StatusPill(
+                    text = if (invoice.kind == "SETUP") "Setup" else "Langganan",
+                    color = PohMint
+                )
+                Text(
+                    text = invoice.period,
+                    style = MonoMetricSmall,
+                    color = PohTextMuted
+                )
+            }
+            StatusPill(
+                text = st.label,
+                color = statusColor,
+                backgroundColor = statusBg,
+                icon = statusIcon
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = invoice.periodLabel ?: if (invoice.kind == "SETUP") "Biaya Setup Awal" else "Langganan ${invoice.period}",
+            style = MaterialTheme.typography.titleMedium,
+            color = PohTextPrimary
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(PohIcons.Calendar, contentDescription = null, tint = PohTextMuted, modifier = Modifier.size(14.dp))
+            val overdueStr = invoice.overdueDays?.takeIf { it > 0 }?.let { " • Terlambat $it hari" }.orEmpty()
+            Text(
+                text = "Jatuh tempo: ${formatIsoDateOnlyWib(invoice.dueDate)}$overdueStr",
+                style = MaterialTheme.typography.bodySmall,
+                color = if ((invoice.overdueDays ?: 0) > 0 && st != InvoiceStatus.LUNAS) PohDanger else PohTextSecondary
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = formatRupiah(invoice.amount.toLong()),
+                style = MonoMetricLarge,
+                color = PohMint,
+                fontWeight = FontWeight.Bold
+            )
+
+            if (st != InvoiceStatus.LUNAS) {
+                GlassPrimaryButton(
+                    text = if (proofFullUrl != null) "Ganti Bukti" else "Upload Bukti",
+                    icon = PohIcons.Upload,
+                    enabled = !isMutating,
+                    tag = "upload_invoice_proof_${invoice.id}",
+                    onClick = onUploadClick
+                )
+            }
+        }
+
+        if (proofFullUrl != null) {
+            Spacer(modifier = Modifier.height(10.dp))
+            GlassInnerBox(contentPadding = PaddingValues(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    AsyncImage(
+                        model = proofFullUrl,
+                        imageLoader = PohNetworkProvider.imageLoader,
+                        contentDescription = "Bukti bayar terunggah",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(50.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(1.dp, PohBorderGlass, RoundedCornerShape(10.dp))
+                            .clickable { onZoomProof(proofFullUrl) }
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        if (ai == null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                StatusPill(text = "Cek AI belum selesai", color = PohInfo, backgroundColor = PohInfoBg)
+                                Surface(
+                                    onClick = onRefresh,
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = PohInfoBg
+                                ) {
+                                    Text(
+                                        text = "Refresh",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = PohInfo,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        } else {
+                            val badgeColor = when (aiFlag) {
+                                AiFlag.HIJAU -> PohSuccess
+                                AiFlag.KUNING -> PohWarning
+                                AiFlag.MERAH -> PohDanger
+                                null -> PohInfo
+                            }
+                            StatusPill(
+                                text = "AI: ${aiFlag?.label ?: "Tinjau"}",
+                                color = badgeColor
+                            )
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text(
+                                text = ai.catatan.ifBlank { "${ai.nominal} • ${ai.tanggal}" },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = PohTextSecondary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

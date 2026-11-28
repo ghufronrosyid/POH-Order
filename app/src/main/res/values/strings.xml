@@ -1,0 +1,22 @@
+<resources>
+    <string name="app_name">POH Order</string>
+    <string name="nav_ringkasan">Ringkasan</string>
+    <string name="nav_pesanan">Pesanan</string>
+    <string name="nav_verifikasi">Verifikasi</string>
+    <string name="nav_produk">Produk</string>
+    <string name="nav_chat">Chat</string>
+    <string name="nav_lainnya">Lainnya</string>
+    <string name="status_buka">Buka</string>
+    <string name="status_tutup">Tutup</string>
+    <string name="action_simpan">Simpan</string>
+    <string name="action_batal">Batal</string>
+    <string name="action_hapus">Hapus</string>
+    <string name="action_edit">Edit</string>
+    <string name="action_terima">Terima</string>
+    <string name="action_tolak">Tolak</string>
+    <string name="action_navigasi">Navigasi</string>
+    <string name="action_cetak">Cetak</string>
+    <string name="action_kirim_tes">Kirim Tes</string>
+    <string name="action_jadikan_faq">Jadikan FAQ</string>
+    <string name="action_upload_bukti">Upload Bukti Bayar</string>
+</resources>

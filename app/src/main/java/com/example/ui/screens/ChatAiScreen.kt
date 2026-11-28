@@ -1,0 +1,697 @@
+package com.example.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.data.model.ChatMessage
+import com.example.data.model.ChatSession
+import com.example.data.model.Faq
+import com.example.data.model.FaqSuggestion
+import com.example.data.model.formatIsoToWib
+import com.example.ui.icons.PohIcons
+import com.example.ui.theme.GlassCard
+import com.example.ui.theme.GlassEmptyState
+import com.example.ui.theme.GlassIconBadge
+import com.example.ui.theme.GlassInnerBox
+import com.example.ui.theme.GlassOutlinedButton
+import com.example.ui.theme.GlassPrimaryButton
+import com.example.ui.theme.GlassSegmentedControl
+import com.example.ui.theme.GlassSwitch
+import com.example.ui.theme.GlassTextField
+import com.example.ui.theme.MonoMetricSmall
+import com.example.ui.theme.PohBorderGlass
+import com.example.ui.theme.PohDanger
+import com.example.ui.theme.PohDangerBg
+import com.example.ui.theme.PohGlassFill
+import com.example.ui.theme.PohGlassFillLight
+import com.example.ui.theme.PohInfo
+import com.example.ui.theme.PohMint
+import com.example.ui.theme.PohSuccess
+import com.example.ui.theme.PohSurfaceElevated
+import com.example.ui.theme.PohTealAccent
+import com.example.ui.theme.PohTealPrimary
+import com.example.ui.theme.PohTextMuted
+import com.example.ui.theme.PohTextPrimary
+import com.example.ui.theme.PohTextSecondary
+import com.example.ui.theme.StatusPill
+import com.example.ui.theme.SubScreenTopBar
+import com.example.viewmodel.PohAdminUiState
+
+@Composable
+fun ChatAiScreen(
+    state: PohAdminUiState,
+    onRefresh: () -> Unit,
+    onOpenSession: (String) -> Unit,
+    onCloseSession: () -> Unit,
+    onDeleteSession: (String) -> Unit,
+    onUpsertFaq: (String?, String, String, Boolean) -> Unit,
+    onToggleFaqActive: (Faq) -> Unit,
+    onDeleteFaq: (String) -> Unit,
+    onApproveSuggestion: (FaqSuggestion, String, String) -> Unit,
+    onRejectSuggestion: (String) -> Unit
+) {
+    val activeSession = state.chatSessions.find { it.sessionId == state.selectedChatSessionId }
+    if (activeSession != null) {
+        ChatSessionDetailView(
+            session = activeSession,
+            messages = state.activeChatMessages,
+            isLoading = state.isChatMessagesLoading,
+            onBack = onCloseSession,
+            onDelete = { onDeleteSession(activeSession.sessionId) }
+        )
+        return
+    }
+
+    var segmentIdx by remember { mutableIntStateOf(0) }
+    var editingFaq by remember { mutableStateOf<Faq?>(null) }
+    var showFaqDialog by remember { mutableStateOf(false) }
+    var deletingSession by remember { mutableStateOf<ChatSession?>(null) }
+    var approvingSuggestion by remember { mutableStateOf<FaqSuggestion?>(null) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 120.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (state.isChatLoading || state.isMutating) {
+            item {
+                LinearProgressIndicator(
+                    color = PohMint,
+                    trackColor = PohGlassFill,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(50))
+                )
+            }
+        }
+
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Konsultasi AI",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = PohTextPrimary
+                        )
+                        Text(
+                            text = "Riwayat chat bot pelanggan (read-only), FAQ & saran AI",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PohTextSecondary
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            onClick = onRefresh,
+                            shape = CircleShape,
+                            color = PohGlassFill,
+                            border = BorderStroke(1.dp, PohBorderGlass),
+                            modifier = Modifier.size(42.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(PohIcons.Refresh, contentDescription = "Muat ulang", tint = PohMint, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        if (segmentIdx == 1) {
+                            GlassPrimaryButton(
+                                text = "FAQ Baru",
+                                icon = PohIcons.Plus,
+                                tag = "add_faq_button",
+                                onClick = {
+                                    editingFaq = null
+                                    showFaqDialog = true
+                                }
+                            )
+                        }
+                    }
+                }
+
+                GlassSegmentedControl(
+                    options = listOf(
+                        "Sesi (${state.chatSessions.size})",
+                        "FAQ (${state.faqs.size})",
+                        "Saran AI (${state.faqSuggestions.size})"
+                    ),
+                    selectedIndex = segmentIdx,
+                    onSelect = { segmentIdx = it }
+                )
+            }
+        }
+
+        when (segmentIdx) {
+            0 -> {
+                if (state.chatSessions.isEmpty() && !state.isChatLoading) {
+                    item {
+                        GlassEmptyState(
+                            icon = PohIcons.Chat,
+                            title = "Belum Ada Sesi Chat",
+                            subtitle = "Percakapan pelanggan dengan asisten AI toko akan tampil di sini."
+                        )
+                    }
+                } else {
+                    items(state.chatSessions, key = { it.sessionId }) { session ->
+                        ChatSessionCard(
+                            session = session,
+                            onClick = { onOpenSession(session.sessionId) },
+                            onDeleteClick = { deletingSession = session }
+                        )
+                    }
+                }
+            }
+
+            1 -> {
+                if (state.faqs.isEmpty() && !state.isChatLoading) {
+                    item {
+                        GlassEmptyState(
+                            icon = PohIcons.Bot,
+                            title = "Belum Ada FAQ Toko",
+                            subtitle = "Tambahkan FAQ agar AI menjawab pertanyaan pelanggan secara akurat."
+                        )
+                    }
+                } else {
+                    items(state.faqs, key = { it.id }) { faq ->
+                        FaqItemCard(
+                            faq = faq,
+                            onToggleActive = { onToggleFaqActive(faq) },
+                            onEdit = {
+                                editingFaq = faq
+                                showFaqDialog = true
+                            },
+                            onDelete = { onDeleteFaq(faq.id) }
+                        )
+                    }
+                }
+            }
+
+            else -> {
+                if (state.faqSuggestions.isEmpty() && !state.isChatLoading) {
+                    item {
+                        GlassEmptyState(
+                            icon = PohIcons.Sparkles,
+                            title = "Tidak Ada Saran Menunggu",
+                            subtitle = "Usulan FAQ dari percakapan AI pelanggan akan muncul di sini."
+                        )
+                    }
+                } else {
+                    items(state.faqSuggestions, key = { it.id }) { suggestion ->
+                        AiSuggestionCard(
+                            suggestion = suggestion,
+                            onApproveClick = { approvingSuggestion = suggestion },
+                            onRejectClick = { onRejectSuggestion(suggestion.id) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showFaqDialog) {
+        FaqEditorDialog(
+            faq = editingFaq,
+            onDismiss = { showFaqDialog = false },
+            onSave = { q, a, active ->
+                onUpsertFaq(editingFaq?.id, q, a, active)
+                showFaqDialog = false
+            }
+        )
+    }
+
+    approvingSuggestion?.let { suggestion ->
+        ApproveSuggestionDialog(
+            suggestion = suggestion,
+            onDismiss = { approvingSuggestion = null },
+            onConfirm = { q, a ->
+                onApproveSuggestion(suggestion, q, a)
+                approvingSuggestion = null
+            }
+        )
+    }
+
+    deletingSession?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deletingSession = null },
+            containerColor = PohSurfaceElevated,
+            titleContentColor = PohTextPrimary,
+            textContentColor = PohTextSecondary,
+            title = { Text("Hapus Sesi Chat?") },
+            text = { Text("Riwayat percakapan sesi ${target.sessionId.take(12)} akan dihapus permanen.") },
+            confirmButton = {
+                GlassPrimaryButton(
+                    text = "Hapus",
+                    icon = PohIcons.Trash,
+                    containerColor = PohDanger,
+                    contentColor = Color.White,
+                    onClick = {
+                        onDeleteSession(target.sessionId)
+                        deletingSession = null
+                    }
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingSession = null }) {
+                    Text("Batal", color = PohTextSecondary)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ChatSessionCard(
+    session: ChatSession,
+    onClick: () -> Unit,
+    onDeleteClick: () -> Unit
+) {
+    GlassCard(
+        contentPadding = PaddingValues(14.dp),
+        onClick = onClick
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            GlassIconBadge(icon = PohIcons.Chat, tint = PohMint)
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Sesi #${session.sessionId.take(8)}",
+                        style = MonoMetricSmall,
+                        color = PohMint,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    StatusPill(
+                        text = "${session.count} pesan",
+                        color = PohTealAccent,
+                        icon = PohIcons.Bot
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = session.lastMsg.ifBlank { "(Tanpa pesan)" },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PohTextSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Surface(
+                onClick = onDeleteClick,
+                shape = CircleShape,
+                color = PohDangerBg,
+                border = BorderStroke(1.dp, PohDanger.copy(alpha = 0.35f)),
+                modifier = Modifier
+                    .size(38.dp)
+                    .testTag("delete_chat_${session.sessionId}")
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(PohIcons.Trash, contentDescription = "Hapus sesi", tint = PohDanger, modifier = Modifier.size(16.dp))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Read-only transcript viewer + delete session (no reply box per backend spec).
+ */
+@Composable
+private fun ChatSessionDetailView(
+    session: ChatSession,
+    messages: List<ChatMessage>,
+    isLoading: Boolean,
+    onBack: () -> Unit,
+    onDelete: () -> Unit
+) {
+    BackHandler(onBack = onBack)
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 120.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item {
+            SubScreenTopBar(
+                title = "Sesi #${session.sessionId.take(8)}",
+                subtitle = "${session.count} pesan • Riwayat AI (hanya baca)",
+                onBack = onBack,
+                trailing = {
+                    Surface(
+                        onClick = onDelete,
+                        shape = CircleShape,
+                        color = PohDangerBg,
+                        border = BorderStroke(1.dp, PohDanger.copy(alpha = 0.4f)),
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(PohIcons.Trash, contentDescription = "Hapus sesi chat", tint = PohDanger, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            )
+        }
+
+        if (isLoading) {
+            item {
+                LinearProgressIndicator(
+                    color = PohMint,
+                    trackColor = PohGlassFill,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(50))
+                )
+            }
+        }
+
+        if (messages.isEmpty() && !isLoading) {
+            item {
+                GlassEmptyState(
+                    icon = PohIcons.Chat,
+                    title = "Percakapan Kosong",
+                    subtitle = "Tidak ada pesan pada sesi chat ini."
+                )
+            }
+        } else {
+            items(messages) { msg ->
+                val isBot = msg.role.equals("assistant", ignoreCase = true)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = if (isBot) Arrangement.End else Arrangement.Start
+                ) {
+                    val bubbleShape = RoundedCornerShape(
+                        topStart = 18.dp,
+                        topEnd = 18.dp,
+                        bottomStart = if (isBot) 18.dp else 4.dp,
+                        bottomEnd = if (isBot) 4.dp else 18.dp
+                    )
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = 295.dp)
+                            .clip(bubbleShape)
+                            .background(if (isBot) PohTealPrimary.copy(alpha = 0.3f) else PohGlassFillLight)
+                            .border(
+                                1.dp,
+                                if (isBot) PohMint.copy(alpha = 0.35f) else PohBorderGlass,
+                                bubbleShape
+                            )
+                            .padding(12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isBot) PohIcons.Bot else PohIcons.User,
+                                contentDescription = null,
+                                tint = if (isBot) PohMint else PohTextSecondary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = if (isBot) "AI Bot • ${formatIsoToWib(msg.createdAt, false)}" else "Pelanggan • ${formatIsoToWib(msg.createdAt, false)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isBot) PohMint else PohTextMuted
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(5.dp))
+                        Text(
+                            text = msg.message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = PohTextPrimary
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FaqItemCard(
+    faq: Faq,
+    onToggleActive: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val sourceColor = when (faq.source) {
+        "AI_LEARNED" -> PohInfo
+        "TEMPLATE" -> PohTealAccent
+        else -> PohMint
+    }
+    GlassCard(contentPadding = PaddingValues(14.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            StatusPill(text = faq.source.replace("_", " "), color = sourceColor)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = if (faq.isActive) "Aktif" else "Nonaktif",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (faq.isActive) PohSuccess else PohTextMuted
+                )
+                GlassSwitch(
+                    checked = faq.isActive,
+                    onCheckedChange = { onToggleActive() },
+                    tag = "faq_switch_${faq.id}"
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(text = faq.question, style = MaterialTheme.typography.titleSmall, color = PohTextPrimary)
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(text = faq.answer, style = MaterialTheme.typography.bodySmall, color = PohTextSecondary)
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            GlassOutlinedButton(text = "Edit", icon = PohIcons.Edit, onClick = onEdit)
+            Spacer(modifier = Modifier.size(8.dp))
+            GlassOutlinedButton(text = "Hapus", icon = PohIcons.Trash, tint = PohDanger, onClick = onDelete)
+        }
+    }
+}
+
+@Composable
+private fun AiSuggestionCard(
+    suggestion: FaqSuggestion,
+    onApproveClick: () -> Unit,
+    onRejectClick: () -> Unit
+) {
+    GlassCard(highlightBorder = true, contentPadding = PaddingValues(14.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            StatusPill(text = "Usulan AI", color = PohMint, icon = PohIcons.Sparkles)
+            Text(
+                text = formatIsoToWib(suggestion.createdAt),
+                style = MaterialTheme.typography.labelSmall,
+                color = PohTextMuted
+            )
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = suggestion.question,
+            style = MaterialTheme.typography.titleSmall,
+            color = PohTextPrimary,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        GlassInnerBox {
+            Text("Balasan AI Sebelumnya:", style = MaterialTheme.typography.labelSmall, color = PohMint)
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(suggestion.aiReply, style = MaterialTheme.typography.bodySmall, color = PohTextSecondary)
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            GlassOutlinedButton(
+                text = "Tolak",
+                icon = PohIcons.X,
+                tint = PohDanger,
+                onClick = onRejectClick,
+                modifier = Modifier.weight(0.8f)
+            )
+            GlassPrimaryButton(
+                text = "Jadikan FAQ",
+                icon = PohIcons.Check,
+                onClick = onApproveClick,
+                modifier = Modifier.weight(1.3f),
+                tag = "convert_suggestion_${suggestion.id}"
+            )
+        }
+    }
+}
+
+@Composable
+private fun ApproveSuggestionDialog(
+    suggestion: FaqSuggestion,
+    onDismiss: () -> Unit,
+    onConfirm: (String, String) -> Unit
+) {
+    var question by remember { mutableStateOf(suggestion.question) }
+    var answer by remember { mutableStateOf(suggestion.aiReply) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = PohSurfaceElevated,
+        titleContentColor = PohTextPrimary,
+        textContentColor = PohTextSecondary,
+        title = { Text("Jadikan FAQ Aktif") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Anda dapat menyempurnakan pertanyaan dan jawaban final sebelum disimpan sebagai FAQ AI.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PohTextSecondary
+                )
+                GlassTextField(
+                    value = question,
+                    onValueChange = { if (it.length <= 300) question = it },
+                    label = "Pertanyaan (maks 300)",
+                    singleLine = false,
+                    minLines = 2
+                )
+                GlassTextField(
+                    value = answer,
+                    onValueChange = { if (it.length <= 2000) answer = it },
+                    label = "Jawaban Final (wajib, maks 2000)",
+                    singleLine = false,
+                    minLines = 3
+                )
+            }
+        },
+        confirmButton = {
+            GlassPrimaryButton(
+                text = "Setujui & Simpan",
+                icon = PohIcons.Check,
+                enabled = question.isNotBlank() && answer.isNotBlank(),
+                onClick = { onConfirm(question, answer) }
+            )
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Batal", color = PohTextSecondary)
+            }
+        }
+    )
+}
+
+@Composable
+private fun FaqEditorDialog(
+    faq: Faq?,
+    onDismiss: () -> Unit,
+    onSave: (String, String, Boolean) -> Unit
+) {
+    var question by remember { mutableStateOf(faq?.question ?: "") }
+    var answer by remember { mutableStateOf(faq?.answer ?: "") }
+    var isActive by remember { mutableStateOf(faq?.isActive ?: true) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = PohSurfaceElevated,
+        titleContentColor = PohTextPrimary,
+        textContentColor = PohTextSecondary,
+        title = { Text(if (faq == null) "Tambah FAQ Toko" else "Edit FAQ Toko") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                GlassTextField(
+                    value = question,
+                    onValueChange = { if (it.length <= 300) question = it },
+                    label = "Pertanyaan (maks 300)",
+                    singleLine = false,
+                    minLines = 2
+                )
+                GlassTextField(
+                    value = answer,
+                    onValueChange = { if (it.length <= 2000) answer = it },
+                    label = "Jawaban AI Toko (maks 2000)",
+                    singleLine = false,
+                    minLines = 3
+                )
+                if (faq != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Aktifkan di AI Bot", style = MaterialTheme.typography.bodySmall, color = PohTextPrimary)
+                        GlassSwitch(checked = isActive, onCheckedChange = { isActive = it })
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            GlassPrimaryButton(
+                text = "Simpan FAQ",
+                icon = PohIcons.Check,
+                enabled = question.isNotBlank() && answer.isNotBlank(),
+                onClick = { onSave(question, answer, isActive) }
+            )
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Batal", color = PohTextSecondary)
+            }
+        }
+    )
+}

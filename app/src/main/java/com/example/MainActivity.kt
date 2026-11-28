@@ -1,0 +1,584 @@
+package com.example
+
+import android.graphics.Color as AndroidColor
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.model.BottomTab
+import com.example.data.model.MoreScreen
+import com.example.data.network.PohNetworkProvider
+import com.example.ui.icons.PohIcons
+import com.example.ui.screens.ChatAiScreen
+import com.example.ui.screens.LainnyaMenuScreen
+import com.example.ui.screens.LaporanScreen
+import com.example.ui.screens.LoginScreen
+import com.example.ui.screens.OnboardingPreferences
+import com.example.ui.screens.PembayaranScreen
+import com.example.ui.screens.PengaturanScreen
+import com.example.ui.screens.PesananScreen
+import com.example.ui.screens.ProdukScreen
+import com.example.ui.screens.ProfilTokoScreen
+import com.example.ui.screens.RingkasanScreen
+import com.example.ui.screens.SplashOnboardingScreen
+import com.example.ui.screens.TagihanScreen
+import com.example.ui.screens.TipePesananScreen
+import com.example.ui.screens.VerifikasiScreen
+import kotlinx.coroutines.launch
+import com.example.ui.theme.DarkGlassBackdrop
+import com.example.ui.theme.PohBorderGlass
+import com.example.ui.theme.PohCharcoalBg
+import com.example.ui.theme.PohDanger
+import com.example.ui.theme.PohGlassNavFill
+import com.example.ui.theme.PohMint
+import com.example.ui.theme.PohOrderTheme
+import com.example.ui.theme.PohTealAccent
+import com.example.ui.theme.PohTealPrimary
+import com.example.ui.theme.PohTextMuted
+import com.example.ui.theme.PohTextPrimary
+import com.example.ui.theme.PohTextSecondary
+import com.example.viewmodel.AuthStatus
+import com.example.viewmodel.PohAdminUiState
+import com.example.viewmodel.PohAdminViewModel
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        PohNetworkProvider.init(applicationContext)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+        )
+        setContent {
+            PohOrderTheme {
+                PohOrderAdminApp()
+            }
+        }
+    }
+}
+
+@Composable
+fun PohOrderAdminApp(
+    viewModel: PohAdminViewModel = viewModel()
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val hasSeenSplash by OnboardingPreferences.hasSeenSplash(context)
+        .collectAsStateWithLifecycle(initialValue = null)
+    var forceReplaySplash by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state.snackbarMessage) {
+        val msg = state.snackbarMessage
+        if (msg != null) {
+            snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
+            viewModel.clearSnackbar()
+        }
+    }
+
+    DarkGlassBackdrop {
+        Box(modifier = Modifier.fillMaxSize()) {
+            val showSplash = hasSeenSplash == false || forceReplaySplash
+            AnimatedContent(
+                targetState = if (hasSeenSplash == null) "loading_prefs" else if (showSplash) "splash" else "app",
+                transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(180)) },
+                label = "splash_app_transition"
+            ) { mode ->
+                when (mode) {
+                    "loading_prefs" -> {
+                        Box(modifier = Modifier.fillMaxSize())
+                    }
+                    "splash" -> {
+                        SplashOnboardingScreen(
+                            onFinished = {
+                                forceReplaySplash = false
+                                scope.launch {
+                                    OnboardingPreferences.markSplashCompleted(context)
+                                }
+                            }
+                        )
+                    }
+                    else -> when (state.authStatus) {
+                AuthStatus.CHECKING -> {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                color = PohMint,
+                                strokeWidth = 3.dp,
+                                modifier = Modifier.size(36.dp)
+                            )
+                            Text(
+                                text = "Memeriksa sesi admin...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = PohTextSecondary
+                            )
+                        }
+                    }
+                }
+
+                AuthStatus.UNAUTHENTICATED -> {
+                    LoginScreen(
+                        isLoading = state.isLoggingIn,
+                        errorMessage = state.loginError,
+                        onLogin = viewModel::login,
+                        onShowIntro = { forceReplaySplash = true }
+                    )
+                }
+
+                AuthStatus.AUTHENTICATED -> {
+                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                        val isExpanded = maxWidth >= 720.dp
+
+                        if (isExpanded) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .statusBarsPadding()
+                                    .navigationBarsPadding()
+                            ) {
+                                FloatingGlassSideRail(
+                                    currentTab = state.currentTab,
+                                    verificationBadgeCount = state.pendingVerificationCount,
+                                    onSelectTab = viewModel::selectTab
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(),
+                                    contentAlignment = Alignment.TopCenter
+                                ) {
+                                    Box(modifier = Modifier.widthIn(max = 760.dp).fillMaxSize()) {
+                                        MainScreenContent(
+                                            state = state,
+                                            viewModel = viewModel,
+                                            onReplayIntro = { forceReplaySplash = true }
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .statusBarsPadding()
+                            ) {
+                                MainScreenContent(
+                                    state = state,
+                                    viewModel = viewModel,
+                                    onReplayIntro = { forceReplaySplash = true }
+                                )
+
+                                FloatingPillBottomNav(
+                                    currentTab = state.currentTab,
+                                    verificationBadgeCount = state.pendingVerificationCount,
+                                    onSelectTab = viewModel::selectTab,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .navigationBarsPadding()
+                                        .padding(horizontal = 12.dp, vertical = 12.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+                }
+            }
+
+            // Global Dark Glass Snackbar
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+            ) { data ->
+                Snackbar(
+                    snackbarData = data,
+                    containerColor = Color(0xEE112824),
+                    contentColor = PohTextPrimary,
+                    actionColor = PohMint,
+                    shape = RoundedCornerShape(16.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MainScreenContent(
+    state: PohAdminUiState,
+    viewModel: PohAdminViewModel,
+    onReplayIntro: () -> Unit
+) {
+    AnimatedContent(
+        targetState = Pair(state.currentTab, state.currentMoreScreen),
+        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+        label = "screen_transition"
+    ) { (tab, moreScreen) ->
+        when (tab) {
+            BottomTab.RINGKASAN -> RingkasanScreen(
+                state = state,
+                onRefresh = viewModel::refreshDashboardBundle,
+                onToggleStoreOpen = viewModel::toggleStoreOpenStatus,
+                onSelectChartRange = viewModel::selectChartRange,
+                onOpenOrder = viewModel::openOrderDetail,
+                onJumpToTab = viewModel::selectTab,
+                onOpenNotification = viewModel::openNotification,
+                onMarkAllNotificationsRead = viewModel::markAllNotificationsRead
+            )
+
+            BottomTab.PESANAN -> PesananScreen(
+                state = state,
+                onRefresh = { viewModel.loadOrders(state.orderFilter) },
+                onSelectFilter = viewModel::loadOrders,
+                onSearchChange = viewModel::setOrderSearch,
+                onOpenOrder = viewModel::openOrderDetail,
+                onCloseOrder = viewModel::closeOrderDetail,
+                onUpdateStatus = viewModel::updateOrderStatus,
+                onShowMessage = viewModel::showMessage
+            )
+
+            BottomTab.VERIFIKASI -> VerifikasiScreen(
+                state = state,
+                onRefresh = { viewModel.loadVerifications(state.verificationTabStatus) },
+                onSelectStatusTab = viewModel::loadVerifications,
+                onApprove = viewModel::approveVerificationOrder,
+                onReject = viewModel::rejectVerificationOrder
+            )
+
+            BottomTab.PRODUK -> ProdukScreen(
+                state = state,
+                onRefresh = viewModel::loadProductsAndCategories,
+                onUpsertProduct = viewModel::upsertProduct,
+                onDeleteProduct = viewModel::deleteProduct,
+                onToggleProductActive = viewModel::toggleProductActive,
+                onUpsertCategory = viewModel::upsertCategory,
+                onDeleteCategory = viewModel::deleteCategory
+            )
+
+            BottomTab.CHAT -> ChatAiScreen(
+                state = state,
+                onRefresh = viewModel::loadChatHub,
+                onOpenSession = viewModel::openChatSession,
+                onCloseSession = viewModel::closeChatSession,
+                onDeleteSession = viewModel::deleteChatSession,
+                onUpsertFaq = viewModel::upsertFaq,
+                onToggleFaqActive = viewModel::toggleFaqActive,
+                onDeleteFaq = viewModel::deleteFaq,
+                onApproveSuggestion = viewModel::approveSuggestion,
+                onRejectSuggestion = viewModel::rejectSuggestion
+            )
+
+            BottomTab.LAINNYA -> when (moreScreen) {
+                MoreScreen.MENU -> LainnyaMenuScreen(
+                    state = state,
+                    onNavigate = viewModel::openMoreScreen,
+                    onChangePassword = viewModel::changePassword,
+                    onReplayIntro = onReplayIntro,
+                    onLogout = viewModel::logout
+                )
+                MoreScreen.PROFIL_TOKO -> ProfilTokoScreen(
+                    state = state,
+                    onBack = viewModel::backToMoreMenu,
+                    onSave = viewModel::saveStoreProfile
+                )
+                MoreScreen.PEMBAYARAN -> PembayaranScreen(
+                    state = state,
+                    onBack = viewModel::backToMoreMenu,
+                    onSavePaymentSettings = viewModel::savePaymentSettings,
+                    onUploadQris = viewModel::uploadQrisImageAndSave
+                )
+                MoreScreen.TIPE_PESANAN -> TipePesananScreen(
+                    state = state,
+                    onBack = viewModel::backToMoreMenu,
+                    onSave = viewModel::saveOrderTypes
+                )
+                MoreScreen.LAPORAN -> LaporanScreen(
+                    state = state,
+                    onBack = viewModel::backToMoreMenu,
+                    onSelectPeriod = viewModel::loadLaporan,
+                    onShowMessage = viewModel::showMessage
+                )
+                MoreScreen.PENGATURAN -> PengaturanScreen(
+                    state = state,
+                    onBack = viewModel::backToMoreMenu,
+                    onSaveSettings = viewModel::saveOperationalSettings,
+                    onTestTelegram = viewModel::testSendTelegram
+                )
+                MoreScreen.TAGIHAN -> TagihanScreen(
+                    state = state,
+                    onBack = viewModel::backToMoreMenu,
+                    onRefresh = viewModel::loadBilling,
+                    onUploadProof = viewModel::uploadBillingProof
+                )
+            }
+        }
+    }
+}
+
+private fun bottomTabIcon(tab: BottomTab): ImageVector = when (tab) {
+    BottomTab.RINGKASAN -> PohIcons.Home
+    BottomTab.PESANAN -> PohIcons.Receipt
+    BottomTab.VERIFIKASI -> PohIcons.Card
+    BottomTab.PRODUK -> PohIcons.Box
+    BottomTab.CHAT -> PohIcons.Chat
+    BottomTab.LAINNYA -> PohIcons.Grid
+}
+
+@Composable
+private fun FloatingPillBottomNav(
+    currentTab: BottomTab,
+    verificationBadgeCount: Int,
+    onSelectTab: (BottomTab) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val pillShape = RoundedCornerShape(28.dp)
+    Surface(
+        shape = pillShape,
+        color = PohGlassNavFill,
+        shadowElevation = 14.dp,
+        border = BorderStroke(
+            1.dp,
+            Brush.linearGradient(
+                listOf(
+                    PohMint.copy(alpha = 0.42f),
+                    PohTealAccent.copy(alpha = 0.16f),
+                    Color.White.copy(alpha = 0.08f)
+                )
+            )
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .widthIn(max = 560.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            BottomTab.entries.forEach { tab ->
+                val selected = tab == currentTab
+                val badgeCount = if (tab == BottomTab.VERIFIKASI) verificationBadgeCount else 0
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(54.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(
+                            if (selected) {
+                                Brush.verticalGradient(
+                                    listOf(
+                                        PohTealAccent.copy(alpha = 0.34f),
+                                        PohTealPrimary.copy(alpha = 0.20f)
+                                    )
+                                )
+                            } else {
+                                Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
+                            }
+                        )
+                        .border(
+                            width = if (selected) 1.dp else 0.dp,
+                            color = if (selected) PohMint.copy(alpha = 0.45f) else Color.Transparent,
+                            shape = RoundedCornerShape(22.dp)
+                        )
+                        .clickable { onSelectTab(tab) }
+                        .testTag("nav_${tab.name.lowercase()}"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Box {
+                            Icon(
+                                imageVector = bottomTabIcon(tab),
+                                contentDescription = tab.label,
+                                tint = if (selected) PohMint else PohTextMuted,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            if (badgeCount > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(16.dp)
+                                        .clip(CircleShape)
+                                        .background(PohDanger)
+                                        .border(1.5.dp, PohCharcoalBg, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (badgeCount > 9) "9+" else "$badgeCount",
+                                        fontSize = 9.sp,
+                                        lineHeight = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = tab.label,
+                            fontSize = 10.sp,
+                            lineHeight = 11.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) PohMint else PohTextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FloatingGlassSideRail(
+    currentTab: BottomTab,
+    verificationBadgeCount: Int,
+    onSelectTab: (BottomTab) -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = PohGlassNavFill,
+        border = BorderStroke(1.dp, PohBorderGlass),
+        modifier = Modifier
+            .padding(12.dp)
+            .width(96.dp)
+            .fillMaxHeight()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(vertical = 16.dp, horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "POH",
+                style = MaterialTheme.typography.titleMedium,
+                color = PohMint,
+                fontWeight = FontWeight.ExtraBold
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            BottomTab.entries.forEach { tab ->
+                val selected = tab == currentTab
+                val badge = if (tab == BottomTab.VERIFIKASI) verificationBadgeCount else 0
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(58.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(if (selected) PohTealPrimary.copy(alpha = 0.28f) else Color.Transparent)
+                        .border(
+                            if (selected) 1.dp else 0.dp,
+                            if (selected) PohMint.copy(alpha = 0.45f) else Color.Transparent,
+                            RoundedCornerShape(18.dp)
+                        )
+                        .clickable { onSelectTab(tab) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box {
+                            Icon(
+                                imageVector = bottomTabIcon(tab),
+                                contentDescription = tab.label,
+                                tint = if (selected) PohMint else PohTextMuted,
+                                modifier = Modifier.size(21.dp)
+                            )
+                            if (badge > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(15.dp)
+                                        .clip(CircleShape)
+                                        .background(PohDanger),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("$badge", fontSize = 9.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = tab.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (selected) PohMint else PohTextMuted,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

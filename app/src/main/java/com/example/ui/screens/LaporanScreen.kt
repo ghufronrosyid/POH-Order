@@ -1,0 +1,442 @@
+package com.example.ui.screens
+
+import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.data.model.ReportPeriod
+import com.example.ui.icons.PohIcons
+import com.example.ui.theme.GlassCard
+import com.example.ui.theme.GlassEmptyState
+import com.example.ui.theme.GlassIconBadge
+import com.example.ui.theme.GlassInnerBox
+import com.example.ui.theme.GlassPrimaryButton
+import com.example.ui.theme.MonoMetricLarge
+import com.example.ui.theme.MonoMetricSmall
+import com.example.ui.theme.PohBorderGlass
+import com.example.ui.theme.PohBorderSubtle
+import com.example.ui.theme.PohCharcoalDeep
+import com.example.ui.theme.PohGlassFill
+import com.example.ui.theme.PohMint
+import com.example.ui.theme.PohSurfaceElevated
+import com.example.ui.theme.PohTealAccent
+import com.example.ui.theme.PohTealPrimary
+import com.example.ui.theme.PohTextMuted
+import com.example.ui.theme.PohTextPrimary
+import com.example.ui.theme.PohTextSecondary
+import com.example.ui.theme.StatusPill
+import com.example.ui.theme.SubScreenTopBar
+import com.example.ui.theme.formatRupiah
+import com.example.ui.theme.formatRupiahCompact
+import com.example.viewmodel.PohAdminUiState
+
+// ============================================================================
+// SCREEN 9: LAPORAN (GET admin/laporan?range=hari|7d|30d|bulan)
+// ============================================================================
+@Composable
+fun LaporanScreen(
+    state: PohAdminUiState,
+    onBack: () -> Unit,
+    onSelectPeriod: (ReportPeriod) -> Unit,
+    onShowMessage: (String) -> Unit
+) {
+    BackHandler(onBack = onBack)
+    val context = LocalContext.current
+    val laporan = state.laporan
+    var showPrintDialog by remember { mutableStateOf(false) }
+
+    val top5 = laporan.produkTerlaris.take(5)
+    val maxSold = (top5.maxOfOrNull { it.qty } ?: 1).coerceAtLeast(1)
+    val periodSubtitle = if (laporan.periode.mulai.isNotBlank() && laporan.periode.sampai.isNotBlank()) {
+        "${laporan.periode.mulai} – ${laporan.periode.sampai}"
+    } else {
+        state.reportPeriod.label
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 120.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        if (state.isReportLoading) {
+            item {
+                LinearProgressIndicator(
+                    color = PohMint,
+                    trackColor = PohGlassFill,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(50))
+                )
+            }
+        }
+
+        item {
+            SubScreenTopBar(
+                title = "Laporan Penjualan",
+                subtitle = periodSubtitle,
+                onBack = onBack,
+                trailing = {
+                    GlassPrimaryButton(
+                        text = "Cetak",
+                        icon = PohIcons.Printer,
+                        tag = "print_report_button",
+                        onClick = { showPrintDialog = true }
+                    )
+                }
+            )
+        }
+
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(ReportPeriod.entries) { period ->
+                    val selected = period == state.reportPeriod
+                    Surface(
+                        onClick = { onSelectPeriod(period) },
+                        shape = RoundedCornerShape(50),
+                        color = if (selected) PohTealPrimary else PohGlassFill,
+                        border = BorderStroke(1.dp, if (selected) PohMint else PohBorderGlass),
+                        modifier = Modifier
+                            .height(38.dp)
+                            .testTag("period_${period.name.lowercase()}")
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = period.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (selected) PohCharcoalDeep else PohTextSecondary,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Summary KPI Cards
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                GlassCard(highlightBorder = true) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = "Total Omzet (${state.reportPeriod.label})",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = PohTextSecondary
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = formatRupiah(laporan.ringkasan.omzet),
+                                style = MonoMetricLarge,
+                                color = PohMint
+                            )
+                        }
+                        GlassIconBadge(icon = PohIcons.Money, tint = PohMint)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    GlassCard(modifier = Modifier.weight(1f), contentPadding = PaddingValues(14.dp)) {
+                        Text("Rata-rata / Pesanan", style = MaterialTheme.typography.labelSmall, color = PohTextSecondary)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(formatRupiah(laporan.ringkasan.rataRata), style = MonoMetricSmall, color = PohTextPrimary, fontWeight = FontWeight.Bold)
+                    }
+                    GlassCard(modifier = Modifier.weight(1f), contentPadding = PaddingValues(14.dp)) {
+                        Text("Total Pesanan", style = MaterialTheme.typography.labelSmall, color = PohTextSecondary)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text("${laporan.ringkasan.pesanan}", style = MonoMetricLarge, color = PohTealAccent)
+                    }
+                }
+            }
+        }
+
+        // Per Payment Method Breakdown (if available)
+        if (laporan.perMetode.isNotEmpty()) {
+            item {
+                GlassCard {
+                    Text("Per Metode Pembayaran", style = MaterialTheme.typography.titleMedium, color = PohTextPrimary)
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        laporan.perMetode.forEach { (method, stat) ->
+                            GlassInnerBox(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(method, style = MaterialTheme.typography.titleSmall, color = PohMint)
+                                    Text("${stat.pesanan} pesanan • ${formatRupiah(stat.omzet)}", style = MonoMetricSmall, color = PohTextPrimary)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Top 5 Produk Terlaris
+        item {
+            if (top5.isEmpty() && !state.isReportLoading) {
+                GlassEmptyState(
+                    icon = PohIcons.Chart,
+                    title = "Belum Ada Penjualan",
+                    subtitle = "Belum ada data produk terjual pada periode ${state.reportPeriod.label.lowercase()}."
+                )
+            } else {
+                GlassCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Top 5 Produk Terlaris", style = MaterialTheme.typography.titleMedium, color = PohTextPrimary)
+                        StatusPill(text = "Terlaris", color = PohMint, icon = PohIcons.Chart)
+                    }
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        top5.forEachIndexed { idx, prod ->
+                            val rank = idx + 1
+                            val fraction = (prod.qty.toFloat() / maxSold.toFloat()).coerceIn(0.15f, 1f)
+                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(24.dp)
+                                            .clip(CircleShape)
+                                            .background(if (rank == 1) PohMint else PohTealPrimary.copy(alpha = 0.28f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "$rank",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (rank == 1) PohCharcoalDeep else PohMint,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = prod.nama,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = PohTextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${prod.qty} terjual",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = PohTextMuted
+                                        )
+                                    }
+                                    Text(
+                                        text = formatRupiahCompact(prod.omzet),
+                                        style = MonoMetricSmall,
+                                        color = PohMint,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(7.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(PohCharcoalDeep)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(fraction)
+                                            .height(7.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(Brush.horizontalGradient(listOf(PohTealPrimary, PohMint)))
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Daily Table (perHari)
+        if (laporan.perHari.isNotEmpty()) {
+            item {
+                GlassCard {
+                    Text("Tabel Harian", style = MaterialTheme.typography.titleMedium, color = PohTextPrimary)
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(PohTealPrimary.copy(alpha = 0.22f))
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        Text("Tanggal", style = MaterialTheme.typography.labelSmall, color = PohMint, modifier = Modifier.weight(1.3f))
+                        Text("Ord", style = MaterialTheme.typography.labelSmall, color = PohMint, textAlign = TextAlign.End, modifier = Modifier.weight(0.55f))
+                        Text("Omzet", style = MaterialTheme.typography.labelSmall, color = PohMint, textAlign = TextAlign.End, modifier = Modifier.weight(1.1f))
+                        Text("Rata²", style = MaterialTheme.typography.labelSmall, color = PohMint, textAlign = TextAlign.End, modifier = Modifier.weight(0.95f))
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    laporan.perHari.forEachIndexed { idx, row ->
+                        val avg = if (row.pesanan > 0) row.omzet / row.pesanan else 0L
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = row.tanggal,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = PohTextPrimary,
+                                modifier = Modifier.weight(1.3f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${row.pesanan}",
+                                style = MonoMetricSmall,
+                                color = PohTextSecondary,
+                                textAlign = TextAlign.End,
+                                modifier = Modifier.weight(0.55f)
+                            )
+                            Text(
+                                text = formatRupiahCompact(row.omzet),
+                                style = MonoMetricSmall,
+                                color = PohMint,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.End,
+                                modifier = Modifier.weight(1.1f)
+                            )
+                            Text(
+                                text = formatRupiahCompact(avg),
+                                style = MonoMetricSmall,
+                                color = PohTextSecondary,
+                                textAlign = TextAlign.End,
+                                modifier = Modifier.weight(0.95f)
+                            )
+                        }
+                        if (idx < laporan.perHari.lastIndex) {
+                            HorizontalDivider(color = PohBorderSubtle)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showPrintDialog) {
+        val reportText = buildString {
+            appendLine("LAPORAN PENJUALAN ${state.displayStoreName.uppercase()}")
+            appendLine("Periode: ${state.reportPeriod.label} ($periodSubtitle)")
+            appendLine("--------------------------------")
+            appendLine("Total Omzet     : ${formatRupiah(laporan.ringkasan.omzet)}")
+            appendLine("Total Pesanan   : ${laporan.ringkasan.pesanan}")
+            appendLine("Rata-rata/Order : ${formatRupiah(laporan.ringkasan.rataRata)}")
+            if (top5.isNotEmpty()) {
+                appendLine()
+                appendLine("PRODUK TERLARIS:")
+                top5.forEachIndexed { i, it ->
+                    appendLine("${i + 1}. ${it.nama} (${it.qty}x) - ${formatRupiah(it.omzet)}")
+                }
+            }
+            if (laporan.perHari.isNotEmpty()) {
+                appendLine()
+                appendLine("RINGKASAN HARIAN:")
+                laporan.perHari.take(15).forEach {
+                    appendLine("${it.tanggal}: ${it.pesanan} ord • ${formatRupiah(it.omzet)}")
+                }
+            }
+        }
+
+        AlertDialog(
+            onDismissRequest = { showPrintDialog = false },
+            containerColor = PohSurfaceElevated,
+            titleContentColor = PohTextPrimary,
+            textContentColor = PohTextSecondary,
+            title = { Text("Cetak Laporan ${state.reportPeriod.label}") },
+            text = {
+                GlassInnerBox {
+                    Text(text = reportText, style = MonoMetricSmall, color = PohTextPrimary)
+                }
+            },
+            confirmButton = {
+                GlassPrimaryButton(
+                    text = "Cetak / Bagikan",
+                    icon = PohIcons.Printer,
+                    onClick = {
+                        showPrintDialog = false
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, "Laporan Penjualan ${state.displayStoreName}")
+                            putExtra(Intent.EXTRA_TEXT, reportText)
+                        }
+                        runCatching {
+                            context.startActivity(Intent.createChooser(sendIntent, "Cetak atau Bagikan Laporan"))
+                        }.onFailure {
+                            onShowMessage("Ringkasan laporan siap dicetak")
+                        }
+                    }
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showPrintDialog = false }) {
+                    Text("Tutup", color = PohTextSecondary)
+                }
+            }
+        )
+    }
+}

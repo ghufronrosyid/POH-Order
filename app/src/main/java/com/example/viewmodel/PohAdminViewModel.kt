@@ -1,0 +1,1232 @@
+package com.example.viewmodel
+
+import android.content.Context
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.model.BillingNotification
+import com.example.data.model.BillingResponse
+import com.example.data.model.BottomTab
+import com.example.data.model.Category
+import com.example.data.model.ChartRange
+import com.example.data.model.ChatMessage
+import com.example.data.model.ChatSession
+import com.example.data.model.CreateProductRequest
+import com.example.data.model.DashboardStatsResponse
+import com.example.data.model.Faq
+import com.example.data.model.FaqSuggestion
+import com.example.data.model.LaporanResponse
+import com.example.data.model.MoreScreen
+import com.example.data.model.Order
+import com.example.data.model.OrderStatus
+import com.example.data.model.OrderTypesResponse
+import com.example.data.model.PaymentSettings
+import com.example.data.model.Product
+import com.example.data.model.ReportPeriod
+import com.example.data.model.TenantProfile
+import com.example.data.network.PohNetworkProvider
+import com.example.data.repository.ApiResult
+import com.example.data.repository.PohOrderRepository
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+enum class AuthStatus {
+    CHECKING,
+    UNAUTHENTICATED,
+    AUTHENTICATED
+}
+
+data class PohAdminUiState(
+    // Auth
+    val authStatus: AuthStatus = AuthStatus.CHECKING,
+    val isLoggingIn: Boolean = false,
+    val loginError: String? = null,
+    val isChangingPassword: Boolean = false,
+
+    // Navigation
+    val currentTab: BottomTab = BottomTab.RINGKASAN,
+    val currentMoreScreen: MoreScreen = MoreScreen.MENU,
+    val selectedOrderId: String? = null,
+    val selectedChatSessionId: String? = null,
+
+    // Global busy/loading flags
+    val isDashboardLoading: Boolean = false,
+    val isOrdersLoading: Boolean = false,
+    val isVerificationsLoading: Boolean = false,
+    val isProductsLoading: Boolean = false,
+    val isChatLoading: Boolean = false,
+    val isChatMessagesLoading: Boolean = false,
+    val isProfileLoading: Boolean = false,
+    val isPaymentLoading: Boolean = false,
+    val isOrderTypesLoading: Boolean = false,
+    val isReportLoading: Boolean = false,
+    val isBillingLoading: Boolean = false,
+    val isMutating: Boolean = false,
+    val isTestingTelegram: Boolean = false,
+
+    // Screen 1: Ringkasan
+    val chartRange: ChartRange = ChartRange.HARIAN,
+    val stats: DashboardStatsResponse = DashboardStatsResponse(),
+    val notifications: List<BillingNotification> = emptyList(),
+    val unreadNotificationsCount: Int = 0,
+
+    // Screen 2: Pesanan
+    val orders: List<Order> = emptyList(),
+    val orderCounts: Map<String, Int> = emptyMap(),
+    val orderFilter: OrderStatus? = null,
+    val orderSearchQuery: String = "",
+
+    // Screen 3: Verifikasi
+    val verificationTabStatus: OrderStatus = OrderStatus.MENUNGGU_VERIFIKASI,
+    val verificationOrders: List<Order> = emptyList(),
+
+    // Screen 4: Produk & Kategori
+    val products: List<Product> = emptyList(),
+    val categories: List<Category> = emptyList(),
+
+    // Screen 5: Chat / Konsultasi AI + FAQ + Saran AI
+    val chatSessions: List<ChatSession> = emptyList(),
+    val activeChatMessages: List<ChatMessage> = emptyList(),
+    val faqs: List<Faq> = emptyList(),
+    val faqSuggestions: List<FaqSuggestion> = emptyList(),
+
+    // Screen 6 & 10: Tenant Profile & Pengaturan
+    val tenantProfile: TenantProfile = TenantProfile(),
+    val lastTelegramTestMessage: String? = null,
+
+    // Screen 7: Pembayaran
+    val paymentSettings: PaymentSettings = PaymentSettings(),
+
+    // Screen 8: Tipe Pesanan
+    val orderTypesState: OrderTypesResponse = OrderTypesResponse(),
+
+    // Screen 9: Laporan
+    val reportPeriod: ReportPeriod = ReportPeriod.TIGA_PULUH_HARI,
+    val laporan: LaporanResponse = LaporanResponse(),
+
+    // Screen 11: Tagihan
+    val billing: BillingResponse = BillingResponse(),
+
+    // Feedback
+    val snackbarMessage: String? = null
+) {
+    val isStoreOpen: Boolean get() = !tenantProfile.manuallyClosed
+    val pendingVerificationCount: Int
+        get() = orderCounts[OrderStatus.MENUNGGU_VERIFIKASI.apiValue]
+            ?: stats.pendingVerif
+    val displayStoreName: String
+        get() = tenantProfile.name.ifBlank { stats.tenantName.ifBlank { "POH Order" } }
+}
+
+class PohAdminViewModel(
+    private val repository: PohOrderRepository = PohOrderRepository()
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(PohAdminUiState())
+    val uiState: StateFlow<PohAdminUiState> = _uiState.asStateFlow()
+
+    init {
+        observeGlobalUnauthorized()
+        checkExistingSession()
+    }
+
+    private fun observeGlobalUnauthorized() {
+        viewModelScope.launch {
+            PohNetworkProvider.unauthorizedEvents.collect {
+                _uiState.update {
+                    PohAdminUiState(
+                        authStatus = AuthStatus.UNAUTHENTICATED,
+                        loginError = "Sesi Anda telah berakhir. Silakan login kembali."
+                    )
+                }
+            }
+        }
+    }
+
+    private fun checkExistingSession() {
+        viewModelScope.launch {
+            if (!repository.hasActiveSession()) {
+                _uiState.update { it.copy(authStatus = AuthStatus.UNAUTHENTICATED) }
+                return@launch
+            }
+            when (val res = repository.getPengaturan()) {
+                is ApiResult.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            authStatus = AuthStatus.AUTHENTICATED,
+                            tenantProfile = res.data
+                        )
+                    }
+                    refreshDashboardBundle()
+                }
+                is ApiResult.Error -> {
+                    if (res.code == 401 || res.code == 403) {
+                        repository.clearLocalSession()
+                        _uiState.update { it.copy(authStatus = AuthStatus.UNAUTHENTICATED) }
+                    } else {
+                        // Network hiccup with existing cookie: enter authenticated and show error
+                        _uiState.update {
+                            it.copy(
+                                authStatus = AuthStatus.AUTHENTICATED,
+                                snackbarMessage = res.message
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // AUTH: LOGIN / LOGOUT / CHANGE PASSWORD
+    // =========================================================================
+    fun login(email: String, password: String) {
+        val trimmedEmail = email.trim()
+        if (trimmedEmail.isBlank() || password.isBlank()) {
+            _uiState.update { it.copy(loginError = "Email dan password wajib diisi") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoggingIn = true, loginError = null) }
+            when (val res = repository.login(trimmedEmail, password)) {
+                is ApiResult.Success -> {
+                    // Fetch tenant profile immediately (login does not return tenant info)
+                    val profileRes = repository.getPengaturan()
+                    val profile = (profileRes as? ApiResult.Success)?.data ?: TenantProfile()
+                    _uiState.update {
+                        it.copy(
+                            authStatus = AuthStatus.AUTHENTICATED,
+                            isLoggingIn = false,
+                            loginError = null,
+                            tenantProfile = profile,
+                            currentTab = BottomTab.RINGKASAN,
+                            currentMoreScreen = MoreScreen.MENU
+                        )
+                    }
+                    refreshDashboardBundle()
+                }
+                is ApiResult.Error -> {
+                    _uiState.update {
+                        it.copy(
+                            isLoggingIn = false,
+                            loginError = res.message
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun logout() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isMutating = true) }
+            repository.logout()
+            _uiState.value = PohAdminUiState(
+                authStatus = AuthStatus.UNAUTHENTICATED,
+                snackbarMessage = "Anda telah keluar dari akun admin"
+            )
+        }
+    }
+
+    fun changePassword(currentPassword: String, newPassword: String, onSuccess: () -> Unit) {
+        if (currentPassword.isBlank()) {
+            showMessage("Password saat ini wajib diisi")
+            return
+        }
+        if (newPassword.length < 6) {
+            showMessage("Password baru minimal 6 karakter")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isChangingPassword = true) }
+            when (val res = repository.changePassword(currentPassword, newPassword)) {
+                is ApiResult.Success -> {
+                    onSuccess()
+                    _uiState.value = PohAdminUiState(
+                        authStatus = AuthStatus.UNAUTHENTICATED,
+                        loginError = null,
+                        snackbarMessage = "Password berhasil diubah. Silakan login kembali."
+                    )
+                }
+                is ApiResult.Error -> {
+                    _uiState.update {
+                        it.copy(
+                            isChangingPassword = false,
+                            snackbarMessage = res.message
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // NAVIGATION & GLOBAL SNACKBAR
+    // =========================================================================
+    fun selectTab(tab: BottomTab) {
+        _uiState.update {
+            it.copy(
+                currentTab = tab,
+                selectedOrderId = null,
+                selectedChatSessionId = null,
+                currentMoreScreen = if (tab == BottomTab.LAINNYA) MoreScreen.MENU else it.currentMoreScreen
+            )
+        }
+        when (tab) {
+            BottomTab.RINGKASAN -> refreshDashboardBundle()
+            BottomTab.PESANAN -> loadOrders(_uiState.value.orderFilter)
+            BottomTab.VERIFIKASI -> loadVerifications(_uiState.value.verificationTabStatus)
+            BottomTab.PRODUK -> loadProductsAndCategories()
+            BottomTab.CHAT -> loadChatHub()
+            BottomTab.LAINNYA -> {
+                loadPengaturan()
+                loadBilling()
+            }
+        }
+    }
+
+    fun openMoreScreen(screen: MoreScreen) {
+        _uiState.update {
+            it.copy(currentTab = BottomTab.LAINNYA, currentMoreScreen = screen)
+        }
+        when (screen) {
+            MoreScreen.MENU -> Unit
+            MoreScreen.PROFIL_TOKO -> loadPengaturan()
+            MoreScreen.PEMBAYARAN -> loadPaymentSettings()
+            MoreScreen.TIPE_PESANAN -> loadOrderTypes()
+            MoreScreen.LAPORAN -> loadLaporan(_uiState.value.reportPeriod)
+            MoreScreen.PENGATURAN -> loadPengaturan()
+            MoreScreen.TAGIHAN -> loadBilling()
+        }
+    }
+
+    fun backToMoreMenu() {
+        _uiState.update { it.copy(currentMoreScreen = MoreScreen.MENU) }
+    }
+
+    fun clearSnackbar() {
+        _uiState.update { it.copy(snackbarMessage = null) }
+    }
+
+    fun showMessage(msg: String) {
+        _uiState.update { it.copy(snackbarMessage = msg) }
+    }
+
+    // =========================================================================
+    // SCREEN 1: RINGKASAN & NOTIFIKASI
+    // =========================================================================
+    fun refreshDashboardBundle() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isDashboardLoading = true) }
+            val days = _uiState.value.chartRange.days
+            val statsDef = async { repository.getStats(days) }
+            val profileDef = async { repository.getPengaturan() }
+            val notifDef = async { repository.getNotifications() }
+            val ordersCountDef = async { repository.getOrders(status = null, limit = 100) }
+
+            val statsRes = statsDef.await()
+            val profileRes = profileDef.await()
+            val notifRes = notifDef.await()
+            val ordersRes = ordersCountDef.await()
+
+            var errMsg: String? = null
+            _uiState.update { s ->
+                var next = s.copy(isDashboardLoading = false)
+                when (statsRes) {
+                    is ApiResult.Success -> next = next.copy(stats = statsRes.data)
+                    is ApiResult.Error -> errMsg = statsRes.message
+                }
+                if (profileRes is ApiResult.Success) {
+                    next = next.copy(tenantProfile = profileRes.data)
+                }
+                if (notifRes is ApiResult.Success) {
+                    next = next.copy(
+                        notifications = notifRes.data.notifications,
+                        unreadNotificationsCount = notifRes.data.unread
+                    )
+                }
+                if (ordersRes is ApiResult.Success) {
+                    next = next.copy(
+                        orders = ordersRes.data.orders,
+                        orderCounts = ordersRes.data.counts
+                    )
+                }
+                if (errMsg != null) next = next.copy(snackbarMessage = errMsg)
+                next
+            }
+        }
+    }
+
+    fun selectChartRange(range: ChartRange) {
+        _uiState.update { it.copy(chartRange = range) }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isDashboardLoading = true) }
+            when (val res = repository.getStats(range.days)) {
+                is ApiResult.Success -> _uiState.update {
+                    it.copy(isDashboardLoading = false, stats = res.data)
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(isDashboardLoading = false, snackbarMessage = res.message)
+                }
+            }
+        }
+    }
+
+    fun toggleStoreOpenStatus() {
+        val nextClosed = !_uiState.value.tenantProfile.manuallyClosed
+        viewModelScope.launch {
+            _uiState.update { it.copy(isMutating = true) }
+            when (val res = repository.updatePengaturan(mapOf("manuallyClosed" to nextClosed))) {
+                is ApiResult.Success -> {
+                    loadPengaturan()
+                    _uiState.update {
+                        it.copy(
+                            isMutating = false,
+                            snackbarMessage = if (nextClosed) "Toko ditutup sementara" else "Toko kembali buka"
+                        )
+                    }
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(isMutating = false, snackbarMessage = res.message)
+                }
+            }
+        }
+    }
+
+    fun refreshNotifications() {
+        viewModelScope.launch {
+            when (val res = repository.getNotifications()) {
+                is ApiResult.Success -> _uiState.update {
+                    it.copy(
+                        notifications = res.data.notifications,
+                        unreadNotificationsCount = res.data.unread
+                    )
+                }
+                is ApiResult.Error -> showMessage(res.message)
+            }
+        }
+    }
+
+    fun markAllNotificationsRead() {
+        viewModelScope.launch {
+            when (val res = repository.markAllNotificationsRead()) {
+                is ApiResult.Success -> {
+                    refreshNotifications()
+                    showMessage("Semua notifikasi ditandai sudah dibaca")
+                }
+                is ApiResult.Error -> showMessage(res.message)
+            }
+        }
+    }
+
+    fun openNotification(notification: BillingNotification) {
+        viewModelScope.launch {
+            if (notification.isUnread) {
+                repository.markNotificationsRead(listOf(notification.id))
+                refreshNotifications()
+            }
+            openMoreScreen(MoreScreen.TAGIHAN)
+        }
+    }
+
+    // =========================================================================
+    // SCREEN 2: PESANAN
+    // =========================================================================
+    fun loadOrders(filter: OrderStatus? = _uiState.value.orderFilter) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isOrdersLoading = true, orderFilter = filter) }
+            when (val res = repository.getOrders(status = filter?.apiValue, limit = 100)) {
+                is ApiResult.Success -> _uiState.update {
+                    it.copy(
+                        isOrdersLoading = false,
+                        orders = res.data.orders,
+                        orderCounts = res.data.counts
+                    )
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(isOrdersLoading = false, snackbarMessage = res.message)
+                }
+            }
+        }
+    }
+
+    fun setOrderSearch(query: String) {
+        _uiState.update { it.copy(orderSearchQuery = query) }
+    }
+
+    fun openOrderDetail(orderId: String) {
+        _uiState.update {
+            it.copy(currentTab = BottomTab.PESANAN, selectedOrderId = orderId)
+        }
+        // Ensure full order object is loaded (e.g. if tapped from Ringkasan recentOrders)
+        if (_uiState.value.orders.none { it.id == orderId }) {
+            loadOrders(null)
+        }
+    }
+
+    fun closeOrderDetail() {
+        _uiState.update { it.copy(selectedOrderId = null) }
+    }
+
+    fun updateOrderStatus(orderId: String, newStatus: OrderStatus, rejectReason: String? = null) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isMutating = true) }
+            when (val res = repository.updateOrderStatus(orderId, newStatus.apiValue, rejectReason)) {
+                is ApiResult.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            isMutating = false,
+                            snackbarMessage = "Status pesanan diperbarui ke ${newStatus.label}"
+                        )
+                    }
+                    loadOrders(_uiState.value.orderFilter)
+                    loadVerifications(_uiState.value.verificationTabStatus)
+                    refreshDashboardStatsOnly()
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(isMutating = false, snackbarMessage = res.message)
+                }
+            }
+        }
+    }
+
+    private fun refreshDashboardStatsOnly() {
+        viewModelScope.launch {
+            val res = repository.getStats(_uiState.value.chartRange.days)
+            if (res is ApiResult.Success) {
+                _uiState.update { it.copy(stats = res.data) }
+            }
+        }
+    }
+
+    // =========================================================================
+    // SCREEN 3: VERIFIKASI PEMBAYARAN
+    // =========================================================================
+    fun loadVerifications(tabStatus: OrderStatus = _uiState.value.verificationTabStatus) {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(isVerificationsLoading = true, verificationTabStatus = tabStatus)
+            }
+            when (val res = repository.getOrders(status = tabStatus.apiValue, limit = 100)) {
+                is ApiResult.Success -> _uiState.update {
+                    it.copy(
+                        isVerificationsLoading = false,
+                        verificationOrders = res.data.orders,
+                        orderCounts = res.data.counts
+                    )
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(isVerificationsLoading = false, snackbarMessage = res.message)
+                }
+            }
+        }
+    }
+
+    fun approveVerificationOrder(orderId: String) {
+        updateOrderStatus(orderId, OrderStatus.DIVERIFIKASI)
+    }
+
+    fun rejectVerificationOrder(orderId: String, reason: String) {
+        val clean = reason.trim().take(300)
+        updateOrderStatus(orderId, OrderStatus.DIBATALKAN, clean.ifBlank { null })
+    }
+
+    // =========================================================================
+    // SCREEN 4: PRODUK & KATEGORI (CRUD + MULTIPART IMAGE UPLOAD)
+    // =========================================================================
+    fun loadProductsAndCategories() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isProductsLoading = true) }
+            when (val res = repository.getProducts(page = 1, limit = 100)) {
+                is ApiResult.Success -> _uiState.update {
+                    it.copy(
+                        isProductsLoading = false,
+                        products = res.data.products,
+                        categories = res.data.categories
+                    )
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(isProductsLoading = false, snackbarMessage = res.message)
+                }
+            }
+        }
+    }
+
+    fun upsertProduct(
+        context: Context,
+        id: String?,
+        name: String,
+        categoryId: String?,
+        price: Int,
+        stock: Int?,
+        description: String?,
+        localImageUri: Uri?,
+        existingImageUrl: String?,
+        isActive: Boolean
+    ) {
+        val trimmedName = name.trim()
+        if (trimmedName.isEmpty() || trimmedName.length > 100) {
+            showMessage("Nama produk wajib 1–100 karakter")
+            return
+        }
+        if (price <= 0) {
+            showMessage("Harga produk harus lebih dari Rp 0")
+            return
+        }
+        if (stock != null && (stock < 0 || stock > 1_000_000)) {
+            showMessage("Stok harus antara 0 hingga 1.000.000")
+            return
+        }
+        val trimmedDesc = description?.trim()?.takeIf { it.isNotEmpty() }
+        if (trimmedDesc != null && trimmedDesc.length > 500) {
+            showMessage("Deskripsi maksimal 500 karakter")
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isMutating = true) }
+            var finalImageUrl = existingImageUrl
+            if (localImageUri != null) {
+                when (val uploadRes = repository.uploadImage(context, localImageUri)) {
+                    is ApiResult.Success -> finalImageUrl = uploadRes.data
+                    is ApiResult.Error -> {
+                        _uiState.update { it.copy(isMutating = false, snackbarMessage = uploadRes.message) }
+                        return@launch
+                    }
+                }
+            }
+
+            val result = if (id == null) {
+                repository.createProduct(
+                    CreateProductRequest(
+                        name = trimmedName,
+                        description = trimmedDesc,
+                        price = price,
+                        categoryId = categoryId?.takeIf { it.isNotBlank() },
+                        stock = stock,
+                        isActive = isActive,
+                        imageUrl = finalImageUrl
+                    )
+                )
+            } else {
+                val patch = mutableMapOf<String, Any?>(
+                    "name" to trimmedName,
+                    "description" to trimmedDesc,
+                    "price" to price,
+                    "categoryId" to categoryId?.takeIf { it.isNotBlank() },
+                    "stock" to stock,
+                    "isActive" to isActive
+                )
+                if (finalImageUrl != null) {
+                    patch["imageUrl"] = finalImageUrl
+                }
+                repository.updateProduct(id, patch)
+            }
+
+            when (result) {
+                is ApiResult.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            isMutating = false,
+                            snackbarMessage = if (id == null) "Produk ditambahkan" else "Produk diperbarui"
+                        )
+                    }
+                    loadProductsAndCategories()
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(isMutating = false, snackbarMessage = result.message)
+                }
+            }
+        }
+    }
+
+    fun toggleProductActive(product: Product) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isMutating = true) }
+            when (val res = repository.updateProduct(product.id, mapOf("isActive" to !product.isActive))) {
+                is ApiResult.Success -> {
+                    _uiState.update { it.copy(isMutating = false) }
+                    loadProductsAndCategories()
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(isMutating = false, snackbarMessage = res.message)
+                }
+            }
+        }
+    }
+
+    fun deleteProduct(productId: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isMutating = true) }
+            when (val res = repository.deleteProduct(productId)) {
+                is ApiResult.Success -> {
+                    _uiState.update { it.copy(isMutating = false, snackbarMessage = "Produk dihapus") }
+                    loadProductsAndCategories()
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(isMutating = false, snackbarMessage = res.message)
+                }
+            }
+        }
+    }
+
+    fun upsertCategory(id: String?, name: String) {
+        val clean = name.trim()
+        if (clean.isEmpty() || clean.length > 50) {
+            showMessage("Nama kategori wajib 1–50 karakter")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isMutating = true) }
+            val res = if (id == null) repository.createCategory(clean) else repository.updateCategory(id, clean)
+            when (res) {
+                is ApiResult.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            isMutating = false,
+                            snackbarMessage = if (id == null) "Kategori ditambahkan" else "Kategori diperbarui"
+                        )
+                    }
+                    loadProductsAndCategories()
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(isMutating = false, snackbarMessage = res.message)
+                }
+            }
+        }
+    }
+
+    fun deleteCategory(categoryId: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isMutating = true) }
+            when (val res = repository.deleteCategory(categoryId)) {
+                is ApiResult.Success -> {
+                    _uiState.update { it.copy(isMutating = false, snackbarMessage = "Kategori dihapus") }
+                    loadProductsAndCategories()
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(isMutating = false, snackbarMessage = res.message)
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // SCREEN 5: CHAT / KONSULTASI AI + FAQ + SARAN AI
+    // =========================================================================
+    fun loadChatHub() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isChatLoading = true) }
+            val sessionsDef = async { repository.getChatSessions() }
+            val faqsDef = async { repository.getFaqs() }
+            val sugDef = async { repository.getFaqSuggestions() }
+
+            val sessionsRes = sessionsDef.await()
+            val faqsRes = faqsDef.await()
+            val sugRes = sugDef.await()
+
+            var err: String? = null
+            _uiState.update { s ->
+                var next = s.copy(isChatLoading = false)
+                when (sessionsRes) {
+                    is ApiResult.Success -> next = next.copy(chatSessions = sessionsRes.data.sessions)
+                    is ApiResult.Error -> err = sessionsRes.message
+                }
+                when (faqsRes) {
+                    is ApiResult.Success -> next = next.copy(faqs = faqsRes.data.faqs)
+                    is ApiResult.Error -> if (err == null) err = faqsRes.message
+                }
+                when (sugRes) {
+                    is ApiResult.Success -> next = next.copy(faqSuggestions = sugRes.data.suggestions)
+                    is ApiResult.Error -> if (err == null) err = sugRes.message
+                }
+                if (err != null) next = next.copy(snackbarMessage = err)
+                next
+            }
+        }
+    }
+
+    fun openChatSession(sessionId: String) {
+        _uiState.update {
+            it.copy(
+                selectedChatSessionId = sessionId,
+                activeChatMessages = emptyList(),
+                isChatMessagesLoading = true
+            )
+        }
+        viewModelScope.launch {
+            when (val res = repository.getChatMessages(sessionId)) {
+                is ApiResult.Success -> _uiState.update {
+                    it.copy(isChatMessagesLoading = false, activeChatMessages = res.data.messages)
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(isChatMessagesLoading = false, snackbarMessage = res.message)
+                }
+            }
+        }
+    }
+
+    fun closeChatSession() {
+        _uiState.update { it.copy(selectedChatSessionId = null, activeChatMessages = emptyList()) }
+    }
+
+    fun deleteChatSession(sessionId: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isMutating = true) }
+            when (val res = repository.deleteChatSession(sessionId)) {
+                is ApiResult.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            isMutating = false,
+                            selectedChatSessionId = if (it.selectedChatSessionId == sessionId) null else it.selectedChatSessionId,
+                            snackbarMessage = "Sesi chat dihapus"
+                        )
+                    }
+                    loadChatHub()
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(isMutating = false, snackbarMessage = res.message)
+                }
+            }
+        }
+    }
+
+    fun upsertFaq(id: String?, question: String, answer: String, isActive: Boolean) {
+        val q = question.trim()
+        val a = answer.trim()
+        if (q.isEmpty() || q.length > 300) {
+            showMessage("Pertanyaan wajib 1–300 karakter")
+            return
+        }
+        if (a.isEmpty() || a.length > 2000) {
+            showMessage("Jawaban wajib 1–2000 karakter")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isMutating = true) }
+            val res = if (id == null) {
+                repository.createFaq(q, a)
+            } else {
+                repository.updateFaq(id, mapOf("question" to q, "answer" to a, "isActive" to isActive))
+            }
+            when (res) {
+                is ApiResult.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            isMutating = false,
+                            snackbarMessage = if (id == null) "FAQ toko ditambahkan" else "FAQ toko diperbarui"
+                        )
+                    }
+                    loadChatHub()
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(isMutating = false, snackbarMessage = res.message)
+                }
+            }
+        }
+    }
+
+    fun toggleFaqActive(faq: Faq) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isMutating = true) }
+            when (val res = repository.updateFaq(faq.id, mapOf("isActive" to !faq.isActive))) {
+                is ApiResult.Success -> {
+                    _uiState.update { it.copy(isMutating = false) }
+                    loadChatHub()
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(isMutating = false, snackbarMessage = res.message)
+                }
+            }
+        }
+    }
+
+    fun deleteFaq(faqId: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isMutating = true) }
+            when (val res = repository.deleteFaq(faqId)) {
+                is ApiResult.Success -> {
+                    _uiState.update { it.copy(isMutating = false, snackbarMessage = "FAQ dihapus") }
+                    loadChatHub()
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(isMutating = false, snackbarMessage = res.message)
+                }
+            }
+        }
+    }
+
+    fun approveSuggestion(suggestion: FaqSuggestion, editedQuestion: String, finalAnswer: String) {
+        val q = editedQuestion.trim()
+        val a = finalAnswer.trim()
+        if (q.isEmpty() || q.length > 300) {
+            showMessage("Pertanyaan maksimal 300 karakter")
+            return
+        }
+        if (a.isEmpty() || a.length > 2000) {
+            showMessage("Jawaban final wajib diisi (maks 2000 karakter)")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isMutating = true) }
+            when (val res = repository.approveFaqSuggestion(suggestion.id, a, q)) {
+                is ApiResult.Success -> {
+                    _uiState.update {
+                        it.copy(isMutating = false, snackbarMessage = "Saran AI dijadikan FAQ aktif")
+                    }
+                    loadChatHub()
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(isMutating = false, snackbarMessage = res.message)
+                }
+            }
+        }
+    }
+
+    fun rejectSuggestion(suggestionId: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isMutating = true) }
+            when (val res = repository.rejectFaqSuggestion(suggestionId)) {
+                is ApiResult.Success -> {
+                    _uiState.update { it.copy(isMutating = false, snackbarMessage = "Saran AI ditolak") }
+                    loadChatHub()
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(isMutating = false, snackbarMessage = res.message)
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // SCREEN 6 & 10: PROFIL TOKO & PENGATURAN (GET/PATCH admin/pengaturan)
+    // =========================================================================
+    fun loadPengaturan() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isProfileLoading = true) }
+            when (val res = repository.getPengaturan()) {
+                is ApiResult.Success -> _uiState.update {
+                    it.copy(isProfileLoading = false, tenantProfile = res.data)
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(isProfileLoading = false, snackbarMessage = res.message)
+                }
+            }
+        }
+    }
+
+    fun saveStoreProfile(
+        context: Context,
+        name: String,
+        phone: String,
+        address: String,
+        localLogoUri: Uri?
+    ) {
+        val cleanName = name.trim()
+        val cleanPhone = phone.trim()
+        val cleanAddress = address.trim()
+        if (cleanName.isEmpty() || cleanName.length > 100) {
+            showMessage("Nama toko wajib 1–100 karakter")
+            return
+        }
+        if (cleanPhone.length > 30) {
+            showMessage("Nomor WhatsApp maksimal 30 karakter")
+            return
+        }
+        if (cleanAddress.length > 300) {
+            showMessage("Alamat maksimal 300 karakter")
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isMutating = true) }
+            val patch = mutableMapOf<String, Any?>(
+                "name" to cleanName,
+                "phone" to cleanPhone.ifEmpty { null },
+                "address" to cleanAddress.ifEmpty { null }
+            )
+
+            if (localLogoUri != null) {
+                when (val uploadRes = repository.uploadImage(context, localLogoUri)) {
+                    is ApiResult.Success -> patch["logoUrl"] = uploadRes.data
+                    is ApiResult.Error -> {
+                        _uiState.update { it.copy(isMutating = false, snackbarMessage = uploadRes.message) }
+                        return@launch
+                    }
+                }
+            }
+
+            when (val res = repository.updatePengaturan(patch)) {
+                is ApiResult.Success -> {
+                    _uiState.update { it.copy(isMutating = false, snackbarMessage = "Profil toko disimpan") }
+                    loadPengaturan()
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(isMutating = false, snackbarMessage = res.message)
+                }
+            }
+        }
+    }
+
+    fun saveOperationalSettings(
+        manuallyClosed: Boolean,
+        openTime: String,
+        closeTime: String,
+        storeLat: Double?,
+        storeLng: Double?,
+        deliveryRadiusKm: Double?,
+        telegramChatId: String
+    ) {
+        val timeRegex = Regex("^([01]\\d|2[0-3]):[0-5]\\d$")
+        val cleanOpen = openTime.trim().ifEmpty { null }
+        val cleanClose = closeTime.trim().ifEmpty { null }
+        if (cleanOpen != null && !timeRegex.matches(cleanOpen)) {
+            showMessage("Format jam buka harus HH:MM (contoh 08:00)")
+            return
+        }
+        if (cleanClose != null && !timeRegex.matches(cleanClose)) {
+            showMessage("Format jam tutup harus HH:MM (contoh 22:00)")
+            return
+        }
+        if ((storeLat == null) != (storeLng == null)) {
+            showMessage("Koordinat latitude & longitude harus berpasangan")
+            return
+        }
+        if (storeLat != null && (storeLat < -90.0 || storeLat > 90.0)) {
+            showMessage("Latitude harus antara -90 dan 90")
+            return
+        }
+        if (storeLng != null && (storeLng < -180.0 || storeLng > 180.0)) {
+            showMessage("Longitude harus antara -180 dan 180")
+            return
+        }
+        if (deliveryRadiusKm != null && (deliveryRadiusKm <= 0.0 || deliveryRadiusKm > 200.0)) {
+            showMessage("Radius antar harus lebih dari 0 dan maksimal 200 km")
+            return
+        }
+        val cleanTg = telegramChatId.trim()
+        if (cleanTg.length > 20) {
+            showMessage("Telegram Chat ID maksimal 20 digit")
+            return
+        }
+
+        val patch = mapOf<String, Any?>(
+            "manuallyClosed" to manuallyClosed,
+            "openTime" to cleanOpen,
+            "closeTime" to cleanClose,
+            "storeLat" to storeLat,
+            "storeLng" to storeLng,
+            "deliveryRadiusKm" to deliveryRadiusKm,
+            "telegramChatId" to cleanTg.ifEmpty { null }
+        )
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isMutating = true) }
+            when (val res = repository.updatePengaturan(patch)) {
+                is ApiResult.Success -> {
+                    _uiState.update { it.copy(isMutating = false, snackbarMessage = "Pengaturan toko disimpan") }
+                    loadPengaturan()
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(isMutating = false, snackbarMessage = res.message)
+                }
+            }
+        }
+    }
+
+    fun testSendTelegram(currentChatIdInput: String) {
+        val cleanTg = currentChatIdInput.trim()
+        viewModelScope.launch {
+            _uiState.update { it.copy(isTestingTelegram = true, lastTelegramTestMessage = null) }
+            // Save updated Chat ID first if it changed and is non-empty
+            if (cleanTg != _uiState.value.tenantProfile.telegramChatId.orEmpty()) {
+                when (val saveRes = repository.updatePengaturan(mapOf("telegramChatId" to cleanTg.ifEmpty { null }))) {
+                    is ApiResult.Error -> {
+                        _uiState.update {
+                            it.copy(isTestingTelegram = false, snackbarMessage = saveRes.message)
+                        }
+                        return@launch
+                    }
+                    is ApiResult.Success -> loadPengaturan()
+                }
+            }
+
+            when (val res = repository.testTelegram()) {
+                is ApiResult.Success -> _uiState.update {
+                    it.copy(
+                        isTestingTelegram = false,
+                        lastTelegramTestMessage = "Pesan tes berhasil dikirim ke Telegram!",
+                        snackbarMessage = "Pesan tes Telegram berhasil dikirim"
+                    )
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(
+                        isTestingTelegram = false,
+                        lastTelegramTestMessage = null,
+                        snackbarMessage = res.message
+                    )
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // SCREEN 7: PEMBAYARAN (GET / PUT full PaymentSettings)
+    // =========================================================================
+    fun loadPaymentSettings() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isPaymentLoading = true) }
+            when (val res = repository.getPaymentSettings()) {
+                is ApiResult.Success -> _uiState.update {
+                    it.copy(isPaymentLoading = false, paymentSettings = res.data)
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(isPaymentLoading = false, snackbarMessage = res.message)
+                }
+            }
+        }
+    }
+
+    fun savePaymentSettings(updated: PaymentSettings, successMessage: String = "Pengaturan pembayaran disimpan") {
+        val sanitized = updated.copy(
+            bankAccounts = updated.bankAccounts
+                .filter { it.number.isNotBlank() }
+                .take(10)
+        )
+        viewModelScope.launch {
+            _uiState.update { it.copy(isMutating = true) }
+            when (val res = repository.updatePaymentSettings(sanitized)) {
+                is ApiResult.Success -> {
+                    _uiState.update { it.copy(isMutating = false, snackbarMessage = successMessage) }
+                    loadPaymentSettings()
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(isMutating = false, snackbarMessage = res.message)
+                }
+            }
+        }
+    }
+
+    fun uploadQrisImageAndSave(context: Context, uri: Uri) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isMutating = true) }
+            when (val uploadRes = repository.uploadImage(context, uri)) {
+                is ApiResult.Success -> {
+                    val full = _uiState.value.paymentSettings.copy(qrisImageUrl = uploadRes.data)
+                    when (val putRes = repository.updatePaymentSettings(full)) {
+                        is ApiResult.Success -> {
+                            _uiState.update {
+                                it.copy(isMutating = false, snackbarMessage = "Gambar QRIS diperbarui")
+                            }
+                            loadPaymentSettings()
+                        }
+                        is ApiResult.Error -> _uiState.update {
+                            it.copy(isMutating = false, snackbarMessage = putRes.message)
+                        }
+                    }
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(isMutating = false, snackbarMessage = uploadRes.message)
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // SCREEN 8: TIPE PESANAN (GET / PUT admin/order-types)
+    // =========================================================================
+    fun loadOrderTypes() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isOrderTypesLoading = true) }
+            when (val res = repository.getOrderTypes()) {
+                is ApiResult.Success -> _uiState.update {
+                    it.copy(isOrderTypesLoading = false, orderTypesState = res.data)
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(isOrderTypesLoading = false, snackbarMessage = res.message)
+                }
+            }
+        }
+    }
+
+    fun saveOrderTypes(selectedTypes: List<String>) {
+        val supported = _uiState.value.orderTypesState.dineInSupported
+        val filtered = selectedTypes.filter { it != "DINE_IN" || supported }
+        if (filtered.isEmpty()) {
+            showMessage("Minimal pilih satu tipe pesanan aktif")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isMutating = true) }
+            when (val res = repository.updateOrderTypes(filtered)) {
+                is ApiResult.Success -> {
+                    _uiState.update {
+                        it.copy(isMutating = false, snackbarMessage = "Tipe pesanan disimpan")
+                    }
+                    loadOrderTypes()
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(isMutating = false, snackbarMessage = res.message)
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // SCREEN 9: LAPORAN (GET admin/laporan?range=)
+    // =========================================================================
+    fun loadLaporan(period: ReportPeriod = _uiState.value.reportPeriod) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isReportLoading = true, reportPeriod = period) }
+            when (val res = repository.getLaporan(range = period.apiRange, page = 1, limit = 500)) {
+                is ApiResult.Success -> _uiState.update {
+                    it.copy(isReportLoading = false, laporan = res.data)
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(isReportLoading = false, snackbarMessage = res.message)
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // SCREEN 11: TAGIHAN (GET admin/billing & POST admin/billing/proof)
+    // =========================================================================
+    fun loadBilling() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBillingLoading = true) }
+            when (val res = repository.getBilling(page = 1, limit = 100)) {
+                is ApiResult.Success -> _uiState.update {
+                    it.copy(isBillingLoading = false, billing = res.data)
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(isBillingLoading = false, snackbarMessage = res.message)
+                }
+            }
+        }
+    }
+
+    fun uploadBillingProof(context: Context, invoiceId: String, uri: Uri) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isMutating = true) }
+            when (val res = repository.uploadBillingProof(context, invoiceId, uri)) {
+                is ApiResult.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            isMutating = false,
+                            snackbarMessage = "Bukti bayar diunggah. Cek AI berjalan di latar belakang."
+                        )
+                    }
+                    loadBilling()
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(isMutating = false, snackbarMessage = res.message)
+                }
+            }
+        }
+    }
+}
