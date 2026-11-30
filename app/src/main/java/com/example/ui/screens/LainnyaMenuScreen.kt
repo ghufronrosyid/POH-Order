@@ -5,19 +5,24 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -53,9 +58,12 @@ import com.example.ui.theme.GlassOutlinedButton
 import com.example.ui.theme.GlassPrimaryButton
 import com.example.ui.theme.MonoMetricSmall
 import com.example.ui.theme.PohBorderGlass
+import com.example.ui.theme.PohBottomNavClearance
 import com.example.ui.theme.PohDanger
 import com.example.ui.theme.PohDangerBg
 import com.example.ui.theme.PohInfo
+import com.example.ui.theme.PohInputBgFocused
+import com.example.ui.theme.PohInputBgUnfocused
 import com.example.ui.theme.PohMint
 import com.example.ui.theme.PohPurple
 import com.example.ui.theme.PohSuccess
@@ -68,8 +76,10 @@ import com.example.ui.theme.PohTextPrimary
 import com.example.ui.theme.PohTextSecondary
 import com.example.ui.theme.PohWarning
 import com.example.ui.theme.StatusPill
+import com.example.ui.theme.ThemeModeToggleButton
 import com.example.viewmodel.PohAdminUiState
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LainnyaMenuScreen(
     state: PohAdminUiState,
@@ -85,17 +95,30 @@ fun LainnyaMenuScreen(
     val logoUrl = resolvePohImageUrl(state.tenantProfile.logoUrl)
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 120.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = PohBottomNavClearance),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = "Menu Lainnya",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = PohTextPrimary
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Menu Lainnya",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = PohTextPrimary
+                    )
+                    ThemeModeToggleButton(
+                        buttonSize = 42.dp,
+                        iconSize = 18.dp,
+                        tag = "theme_toggle_more_button"
+                    )
+                }
 
                 GlassCard(
                     highlightBorder = true,
@@ -143,7 +166,10 @@ fun LainnyaMenuScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Spacer(modifier = Modifier.height(6.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 StatusPill(
                                     text = if (state.isStoreOpen) "Toko Buka" else "Tutup Sementara",
                                     color = if (state.isStoreOpen) PohSuccess else PohDanger,
@@ -365,7 +391,10 @@ private fun ChangePasswordDialog(
         textContentColor = PohTextSecondary,
         title = { Text("Ganti Password") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(
                     text = "Setelah ganti password, seluruh sesi akan berakhir dan Anda perlu login ulang.",
                     style = MaterialTheme.typography.bodySmall,
@@ -420,16 +449,23 @@ private fun PasswordInputField(
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        label = { Text(label, style = MaterialTheme.typography.labelMedium) },
+        label = {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
         singleLine = true,
         visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = PohMint,
             unfocusedBorderColor = PohBorderGlass,
-            focusedContainerColor = Color(0x990D1A17),
-            unfocusedContainerColor = Color(0x780D1A17),
+            focusedContainerColor = PohInputBgFocused,
+            unfocusedContainerColor = PohInputBgUnfocused,
             focusedLabelColor = PohMint,
             unfocusedLabelColor = PohTextSecondary,
             focusedTextColor = PohTextPrimary,

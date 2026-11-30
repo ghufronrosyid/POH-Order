@@ -1,13 +1,28 @@
 package com.example.ui.theme
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -24,7 +39,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -33,29 +50,41 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
 import com.example.ui.icons.PohIcons
 import java.text.NumberFormat
 import java.util.Locale
+
+/** Unified bottom clearance so FloatingPillBottomNav never overlaps scrollable content. */
+val PohBottomNavClearance = 124.dp
+
+/** Unified horizontal screen gutter and card radius across all 11 admin screens. */
+val PohScreenHorizontalPadding = 16.dp
+val PohCardCornerRadius = 22.dp
 
 fun formatRupiah(amount: Long): String {
     val formatter = NumberFormat.getNumberInstance(Locale("in", "ID"))
@@ -70,53 +99,178 @@ fun formatRupiahCompact(amount: Long): String {
     }
 }
 
+/**
+ * Lightweight GPU-only spring press scale for buttons & interactive glass cards.
+ */
+@Composable
+fun Modifier.pressScaleFeedback(
+    interactionSource: MutableInteractionSource,
+    pressedScale: Float = 0.975f
+): Modifier {
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) pressedScale else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "press_scale"
+    )
+    return this.graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    }
+}
+
+/**
+ * Dark-glass Pull-to-Refresh container with mint indicator and smooth overlay progress bar.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GlassPullToRefresh(
+    isRefreshing: Boolean,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val state = rememberPullToRefreshState()
+    PullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = onRefresh,
+        state = state,
+        indicator = {
+            PullToRefreshDefaults.Indicator(
+                state = state,
+                isRefreshing = isRefreshing,
+                containerColor = PohSurfaceElevated,
+                color = PohMint,
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
+        },
+        modifier = modifier.fillMaxSize()
+    ) {
+        content()
+    }
+}
+
+/**
+ * Non-layout-shifting overlay top progress indicator for mutations and screen loads.
+ */
+@Composable
+fun GlassOverlayLoadingBar(
+    visible: Boolean,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(150)),
+        exit = fadeOut(tween(180)),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 2.dp)
+    ) {
+        LinearProgressIndicator(
+            color = PohMint,
+            trackColor = PohGlassFill,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(3.dp)
+                .clip(RoundedCornerShape(50))
+        )
+    }
+}
+
+/**
+ * Circular frosted-glass toggle button swapping between Dark Mode and Light Mode
+ * with animated Sun/Moon SVG vector transition and DataStore persistence.
+ */
+@Composable
+fun ThemeModeToggleButton(
+    modifier: Modifier = Modifier,
+    buttonSize: Dp = 42.dp,
+    iconSize: Dp = 18.dp,
+    tag: String = "theme_toggle_button"
+) {
+    val context = LocalContext.current
+    val isDark = PohThemeState.isDark
+    val interactionSource = remember { MutableInteractionSource() }
+
+    Surface(
+        onClick = { PohThemeState.toggle(context) },
+        interactionSource = interactionSource,
+        shape = CircleShape,
+        color = PohGlassFill,
+        border = BorderStroke(1.dp, PohBorderGlass),
+        modifier = modifier
+            .pressScaleFeedback(interactionSource, pressedScale = 0.92f)
+            .size(buttonSize)
+            .testTag(tag)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            AnimatedContent(
+                targetState = isDark,
+                transitionSpec = {
+                    (fadeIn(tween(180)) + scaleIn(initialScale = 0.78f, animationSpec = tween(180))) togetherWith
+                        (fadeOut(tween(140)) + scaleOut(targetScale = 0.78f, animationSpec = tween(140)))
+                },
+                label = "theme_mode_icon_swap"
+            ) { dark ->
+                Icon(
+                    imageVector = if (dark) PohIcons.Sun else PohIcons.Moon,
+                    contentDescription = if (dark) "Ganti ke mode terang" else "Ganti ke mode gelap",
+                    tint = if (dark) PohWarning else PohMint,
+                    modifier = Modifier.size(iconSize)
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun DarkGlassBackdrop(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
+    val isDark = PohThemeState.isDark
+    val bgColor = PohCharcoalBg
+    val glow1 = if (isDark) PohTealPrimary.copy(alpha = 0.24f) else PohTealPrimary.copy(alpha = 0.12f)
+    val glow2 = if (isDark) PohMint.copy(alpha = 0.10f) else Color(0xFF5EEAD4).copy(alpha = 0.22f)
+    val glow3 = if (isDark) PohTealAccent.copy(alpha = 0.12f) else PohTealAccent.copy(alpha = 0.09f)
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(PohCharcoalBg)
+            .background(bgColor)
             .drawBehind {
+                if (size.width <= 0f || size.height <= 0f) return@drawBehind
+                val radius1 = (size.width * 0.85f).coerceAtLeast(1f)
+                val radius2 = (size.width * 0.72f).coerceAtLeast(1f)
+                val radius3 = (size.width * 0.75f).coerceAtLeast(1f)
                 // Ambient top-left emerald glow
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(
-                            PohTealPrimary.copy(alpha = 0.24f),
-                            Color.Transparent
-                        ),
+                        colors = listOf(glow1, Color.Transparent),
                         center = Offset(size.width * 0.12f, size.height * 0.06f),
-                        radius = size.width * 0.85f
+                        radius = radius1
                     ),
-                    radius = size.width * 0.85f,
+                    radius = radius1,
                     center = Offset(size.width * 0.12f, size.height * 0.06f)
                 )
                 // Ambient right-center subtle mint aurora
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(
-                            PohMint.copy(alpha = 0.10f),
-                            Color.Transparent
-                        ),
+                        colors = listOf(glow2, Color.Transparent),
                         center = Offset(size.width * 0.92f, size.height * 0.42f),
-                        radius = size.width * 0.72f
+                        radius = radius2
                     ),
-                    radius = size.width * 0.72f,
+                    radius = radius2,
                     center = Offset(size.width * 0.92f, size.height * 0.42f)
                 )
                 // Ambient bottom-left deep teal glow
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(
-                            PohTealAccent.copy(alpha = 0.12f),
-                            Color.Transparent
-                        ),
+                        colors = listOf(glow3, Color.Transparent),
                         center = Offset(size.width * 0.25f, size.height * 0.92f),
-                        radius = size.width * 0.75f
+                        radius = radius3
                     ),
-                    radius = size.width * 0.75f,
+                    radius = radius3,
                     center = Offset(size.width * 0.25f, size.height * 0.92f)
                 )
             }
@@ -128,49 +282,72 @@ fun DarkGlassBackdrop(
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 22.dp,
+    cornerRadius: Dp = PohCardCornerRadius,
     contentPadding: PaddingValues = PaddingValues(16.dp),
     highlightBorder: Boolean = false,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(cornerRadius)
-    val borderBrush = Brush.linearGradient(
-        colors = if (highlightBorder) {
-            listOf(
-                PohMint.copy(alpha = 0.55f),
-                PohTealAccent.copy(alpha = 0.25f),
-                Color.White.copy(alpha = 0.06f)
-            )
+    val isDark = PohThemeState.isDark
+    val topBorderColor by animateColorAsState(
+        targetValue = if (highlightBorder) {
+            PohMint.copy(alpha = if (isDark) 0.55f else 0.62f)
         } else {
-            listOf(
-                PohMint.copy(alpha = 0.24f),
-                Color.White.copy(alpha = 0.08f),
-                Color.White.copy(alpha = 0.03f)
-            )
-        }
+            PohBorderGlass
+        },
+        animationSpec = tween(200),
+        label = "card_border_top"
+    )
+    val midBorderColor by animateColorAsState(
+        targetValue = if (highlightBorder) {
+            PohTealAccent.copy(alpha = if (isDark) 0.28f else 0.34f)
+        } else {
+            PohBorderSubtle
+        },
+        animationSpec = tween(200),
+        label = "card_border_mid"
+    )
+    val borderBrush = Brush.linearGradient(
+        colors = listOf(
+            topBorderColor,
+            midBorderColor,
+            PohBorderSubtle
+        )
     )
     val bgBrush = Brush.linearGradient(
         colors = listOf(
-            Color(0xD4142622),
-            Color(0xC20E1B18)
+            PohCardGradientTop,
+            PohCardGradientBottom
         )
     )
-    val clickMod = if (onClick != null) {
-        Modifier.clickable(onClick = onClick)
-    } else {
-        Modifier
-    }
 
-    Column(
-        modifier = modifier
-            .clip(shape)
-            .background(bgBrush)
-            .border(width = 1.dp, brush = borderBrush, shape = shape)
-            .then(clickMod)
-            .padding(contentPadding),
-        content = content
-    )
+    if (onClick != null) {
+        val interactionSource = remember { MutableInteractionSource() }
+        Column(
+            modifier = modifier
+                .pressScaleFeedback(interactionSource, pressedScale = 0.985f)
+                .clip(shape)
+                .background(bgBrush)
+                .border(width = 1.dp, brush = borderBrush, shape = shape)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = androidx.compose.material3.ripple(color = PohMint.copy(alpha = 0.22f)),
+                    onClick = onClick
+                )
+                .padding(contentPadding),
+            content = content
+        )
+    } else {
+        Column(
+            modifier = modifier
+                .clip(shape)
+                .background(bgBrush)
+                .border(width = 1.dp, brush = borderBrush, shape = shape)
+                .padding(contentPadding),
+            content = content
+        )
+    }
 }
 
 @Composable
@@ -184,7 +361,7 @@ fun GlassInnerBox(
     Column(
         modifier = modifier
             .clip(shape)
-            .background(Color(0x8A0A1513))
+            .background(PohGlassInset)
             .border(1.dp, PohBorderSubtle, shape)
             .padding(contentPadding),
         content = content
@@ -199,11 +376,14 @@ fun StatusPill(
     icon: ImageVector? = null,
     modifier: Modifier = Modifier
 ) {
+    val animatedColor by animateColorAsState(targetValue = color, animationSpec = tween(180), label = "pill_fg")
+    val animatedBg by animateColorAsState(targetValue = backgroundColor, animationSpec = tween(180), label = "pill_bg")
+
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(50))
-            .background(backgroundColor)
-            .border(1.dp, color.copy(alpha = 0.35f), RoundedCornerShape(50))
+            .background(animatedBg)
+            .border(1.dp, animatedColor.copy(alpha = 0.35f), RoundedCornerShape(50))
             .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -212,14 +392,14 @@ fun StatusPill(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = color,
+                tint = animatedColor,
                 modifier = Modifier.size(12.dp)
             )
         }
         Text(
             text = text,
             style = MaterialTheme.typography.labelMedium,
-            color = color,
+            color = animatedColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -234,18 +414,20 @@ fun GlassIconBadge(
     size: Dp = 40.dp,
     iconSize: Dp = 20.dp
 ) {
+    val animatedTint by animateColorAsState(targetValue = tint, animationSpec = tween(180), label = "badge_tint")
+    val animatedBg by animateColorAsState(targetValue = bgColor, animationSpec = tween(180), label = "badge_bg")
     Box(
         modifier = Modifier
             .size(size)
             .clip(RoundedCornerShape(14.dp))
-            .background(bgColor)
-            .border(1.dp, tint.copy(alpha = 0.28f), RoundedCornerShape(14.dp)),
+            .background(animatedBg)
+            .border(1.dp, animatedTint.copy(alpha = 0.28f), RoundedCornerShape(14.dp)),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = tint,
+            tint = animatedTint,
             modifier = Modifier.size(iconSize)
         )
     }
@@ -266,7 +448,9 @@ fun GlassSearchBar(
             Text(
                 text = placeholder,
                 style = MaterialTheme.typography.bodyMedium,
-                color = PohTextMuted
+                color = PohTextMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         },
         leadingIcon = {
@@ -281,7 +465,7 @@ fun GlassSearchBar(
             if (query.isNotEmpty()) {
                 Box(
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(40.dp)
                         .clip(CircleShape)
                         .clickable { onQueryChange("") },
                     contentAlignment = Alignment.Center
@@ -300,8 +484,8 @@ fun GlassSearchBar(
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = PohTealAccent,
             unfocusedBorderColor = PohBorderGlass,
-            focusedContainerColor = Color(0xAA0E1C19),
-            unfocusedContainerColor = Color(0x8A0E1C19),
+            focusedContainerColor = PohInputBgFocused,
+            unfocusedContainerColor = PohInputBgUnfocused,
             focusedTextColor = PohTextPrimary,
             unfocusedTextColor = PohTextPrimary,
             cursorColor = PohMint
@@ -331,9 +515,24 @@ fun GlassTextField(
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
-            label = { Text(label, style = MaterialTheme.typography.labelMedium) },
+            label = {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
             placeholder = if (placeholder.isNotEmpty()) {
-                { Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = PohTextMuted) }
+                {
+                    Text(
+                        text = placeholder,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = PohTextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             } else null,
             leadingIcon = if (leadingIcon != null) {
                 {
@@ -352,8 +551,8 @@ fun GlassTextField(
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = PohMint,
                 unfocusedBorderColor = PohBorderGlass,
-                focusedContainerColor = Color(0x990D1A17),
-                unfocusedContainerColor = Color(0x780D1A17),
+                focusedContainerColor = PohInputBgFocused,
+                unfocusedContainerColor = PohInputBgUnfocused,
                 focusedLabelColor = PohMint,
                 unfocusedLabelColor = PohTextSecondary,
                 focusedTextColor = PohTextPrimary,
@@ -392,7 +591,7 @@ fun GlassSwitch(
             checkedTrackColor = PohMint,
             checkedBorderColor = PohMint,
             uncheckedThumbColor = PohTextSecondary,
-            uncheckedTrackColor = Color(0xFF1A2A26),
+            uncheckedTrackColor = PohSwitchOffTrack,
             uncheckedBorderColor = PohBorderGlass
         ),
         modifier = modifier.then(if (tag.isNotEmpty()) Modifier.testTag(tag) else Modifier)
@@ -407,12 +606,14 @@ fun GlassPrimaryButton(
     icon: ImageVector? = null,
     enabled: Boolean = true,
     containerColor: Color = PohTealPrimary,
-    contentColor: Color = PohTextPrimary,
+    contentColor: Color = PohOnAccent,
     tag: String = ""
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Button(
         onClick = onClick,
         enabled = enabled,
+        interactionSource = interactionSource,
         shape = RoundedCornerShape(16.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = containerColor,
@@ -422,6 +623,7 @@ fun GlassPrimaryButton(
         ),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         modifier = modifier
+            .pressScaleFeedback(interactionSource)
             .height(48.dp)
             .then(if (tag.isNotEmpty()) Modifier.testTag(tag) else Modifier)
     ) {
@@ -451,8 +653,10 @@ fun GlassOutlinedButton(
     tint: Color = PohMint,
     tag: String = ""
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     OutlinedButton(
         onClick = onClick,
+        interactionSource = interactionSource,
         shape = RoundedCornerShape(16.dp),
         border = BorderStroke(1.dp, tint.copy(alpha = 0.45f)),
         colors = ButtonDefaults.outlinedButtonColors(
@@ -461,6 +665,7 @@ fun GlassOutlinedButton(
         ),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
         modifier = modifier
+            .pressScaleFeedback(interactionSource)
             .height(48.dp)
             .then(if (tag.isNotEmpty()) Modifier.testTag(tag) else Modifier)
     ) {
@@ -494,33 +699,44 @@ fun GlassSegmentedControl(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(Color(0x990D1A17))
+            .background(PohGlassInset)
             .border(1.dp, PohBorderGlass, RoundedCornerShape(16.dp))
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         options.forEachIndexed { index, label ->
             val selected = index == selectedIndex
+            val bgColor by animateColorAsState(
+                targetValue = if (selected) PohTealPrimary else Color.Transparent,
+                animationSpec = tween(180),
+                label = "seg_bg"
+            )
+            val borderColor by animateColorAsState(
+                targetValue = if (selected) PohMint.copy(alpha = 0.45f) else Color.Transparent,
+                animationSpec = tween(180),
+                label = "seg_border"
+            )
+            val textColor by animateColorAsState(
+                targetValue = if (selected) PohOnAccent else PohTextSecondary,
+                animationSpec = tween(180),
+                label = "seg_text"
+            )
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(40.dp)
+                    .height(42.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(
-                        if (selected) {
-                            Brush.horizontalGradient(listOf(PohTealPrimary, PohTealAccent))
-                        } else {
-                            Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
-                        }
-                    )
+                    .background(bgColor)
+                    .border(if (selected) 1.dp else 0.dp, borderColor, RoundedCornerShape(12.dp))
                     .clickable { onSelect(index) }
+                    .padding(horizontal = 6.dp)
                     .testTag("segment_${label.lowercase().replace(" ", "_")}"),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelLarge,
-                    color = if (selected) PohCharcoalDeep else PohTextSecondary,
+                    color = textColor,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -537,18 +753,21 @@ fun SubScreenTopBar(
     onBack: () -> Unit,
     trailing: (@Composable () -> Unit)? = null
 ) {
+    val backInteraction = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 12.dp),
+            .padding(bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Surface(
             onClick = onBack,
+            interactionSource = backInteraction,
             shape = CircleShape,
             color = PohGlassFill,
             border = BorderStroke(1.dp, PohBorderGlass),
             modifier = Modifier
+                .pressScaleFeedback(backInteraction, pressedScale = 0.94f)
                 .size(48.dp)
                 .testTag("back_button")
         ) {
@@ -581,6 +800,7 @@ fun SubScreenTopBar(
             }
         }
         if (trailing != null) {
+            Spacer(modifier = Modifier.width(8.dp))
             trailing()
         }
     }
@@ -612,13 +832,15 @@ fun GlassEmptyState(
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
-                color = PohTextPrimary
+                color = PohTextPrimary,
+                textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodyMedium,
-                color = PohTextSecondary
+                color = PohTextSecondary,
+                textAlign = TextAlign.Center
             )
         }
     }
@@ -647,7 +869,7 @@ fun InteractiveMapPinCard(
             .fillMaxWidth()
             .height(175.dp)
             .clip(RoundedCornerShape(18.dp))
-            .background(Color(0xFF0A1916))
+            .background(PohMapCanvasBg)
             .border(1.dp, PohBorderGlass, RoundedCornerShape(18.dp))
             .pointerInput(interactive) {
                 if (interactive && onLocationPicked != null) {
@@ -667,6 +889,7 @@ fun InteractiveMapPinCard(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
+            if (w <= 0f || h <= 0f) return@Canvas
 
             // Subtle map grid & stylized roads
             val gridColor = PohMint.copy(alpha = 0.08f)
@@ -703,13 +926,14 @@ fun InteractiveMapPinCard(
                 )
             } else {
                 // Soft glow halo around pin
+                val haloRadius = 42.dp.toPx().coerceAtLeast(1f)
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(PohMint.copy(alpha = 0.35f), Color.Transparent),
                         center = pinCenter,
-                        radius = 42.dp.toPx()
+                        radius = haloRadius
                     ),
-                    radius = 42.dp.toPx(),
+                    radius = haloRadius,
                     center = pinCenter
                 )
             }
@@ -779,108 +1003,5 @@ fun InteractiveMapPinCard(
                 )
             }
         }
-    }
-}
-
-/**
- * Crisp deterministic vector QRIS card preview for Pembayaran screen when no custom image uploaded.
- */
-@Composable
-fun QrisVectorCard(
-    merchantName: String,
-    nmid: String,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color(0xFFF4FBF9))
-            .border(1.dp, PohTealAccent.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
-            .padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "QRIS",
-                style = MaterialTheme.typography.titleLarge,
-                color = PohCharcoalBg,
-                fontWeight = FontWeight.ExtraBold
-            )
-            Text(
-                text = "NMID: $nmid",
-                style = MonoMetricSmall,
-                color = Color(0xFF334E48)
-            )
-        }
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = merchantName,
-            style = MaterialTheme.typography.titleSmall,
-            color = PohTealPrimary,
-            fontWeight = FontWeight.Bold
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-        Canvas(
-            modifier = Modifier
-                .size(152.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color.White)
-                .padding(10.dp)
-        ) {
-            val cells = 15
-            val cellSize = size.width / cells
-            fun drawFinder(col: Int, row: Int) {
-                drawRoundRect(
-                    color = PohCharcoalBg,
-                    topLeft = Offset(col * cellSize, row * cellSize),
-                    size = Size(cellSize * 5f, cellSize * 5f),
-                    cornerRadius = CornerRadius(4f, 4f)
-                )
-                drawRoundRect(
-                    color = Color.White,
-                    topLeft = Offset((col + 1) * cellSize, (row + 1) * cellSize),
-                    size = Size(cellSize * 3f, cellSize * 3f),
-                    cornerRadius = CornerRadius(2f, 2f)
-                )
-                drawRect(
-                    color = PohTealPrimary,
-                    topLeft = Offset((col + 2) * cellSize, (row + 2) * cellSize),
-                    size = Size(cellSize, cellSize)
-                )
-            }
-            drawFinder(0, 0)
-            drawFinder(cells - 5, 0)
-            drawFinder(0, cells - 5)
-
-            // Deterministic pseudo-QR data modules
-            for (r in 0 until cells) {
-                for (c in 0 until cells) {
-                    val inTopLeft = r < 6 && c < 6
-                    val inTopRight = r < 6 && c >= cells - 6
-                    val inBottomLeft = r >= cells - 6 && c < 6
-                    if (!inTopLeft && !inTopRight && !inBottomLeft) {
-                        val hash = (r * 31 + c * 17 + r * c) % 5
-                        if (hash == 0 || hash == 2) {
-                            drawRect(
-                                color = PohCharcoalBg,
-                                topLeft = Offset(c * cellSize + 1f, r * cellSize + 1f),
-                                size = Size(cellSize - 2f, cellSize - 2f)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = "Scan QR untuk pembayaran instan POH Order",
-            style = MaterialTheme.typography.labelSmall,
-            color = Color(0xFF47635C)
-        )
     }
 }

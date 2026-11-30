@@ -6,6 +6,13 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,8 +25,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -27,7 +37,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -44,6 +53,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.model.AiFlag
@@ -58,22 +68,27 @@ import com.example.ui.theme.GlassEmptyState
 import com.example.ui.theme.GlassIconBadge
 import com.example.ui.theme.GlassInnerBox
 import com.example.ui.theme.GlassOutlinedButton
+import com.example.ui.theme.GlassOverlayLoadingBar
 import com.example.ui.theme.GlassPrimaryButton
+import com.example.ui.theme.GlassPullToRefresh
 import com.example.ui.theme.GlassSwitch
 import com.example.ui.theme.GlassTextField
 import com.example.ui.theme.InteractiveMapPinCard
 import com.example.ui.theme.MonoMetricLarge
 import com.example.ui.theme.MonoMetricSmall
 import com.example.ui.theme.PohBorderGlass
+import com.example.ui.theme.PohBottomNavClearance
 import com.example.ui.theme.PohDanger
 import com.example.ui.theme.PohDangerBg
 import com.example.ui.theme.PohGlassFill
 import com.example.ui.theme.PohInfo
 import com.example.ui.theme.PohInfoBg
 import com.example.ui.theme.PohMint
+import com.example.ui.theme.PohOnAccent
 import com.example.ui.theme.PohSuccess
 import com.example.ui.theme.PohSuccessBg
 import com.example.ui.theme.PohTealAccent
+import com.example.ui.theme.PohTealPrimary
 import com.example.ui.theme.PohTextMuted
 import com.example.ui.theme.PohTextPrimary
 import com.example.ui.theme.PohTextSecondary
@@ -81,6 +96,7 @@ import com.example.ui.theme.PohWarning
 import com.example.ui.theme.PohWarningBg
 import com.example.ui.theme.StatusPill
 import com.example.ui.theme.SubScreenTopBar
+import com.example.ui.theme.ThemeModeToggleButton
 import com.example.ui.theme.formatRupiah
 import com.example.viewmodel.PohAdminUiState
 
@@ -115,31 +131,22 @@ fun PengaturanScreen(
     val displayLat = lat ?: -6.2088
     val displayLng = lng ?: 106.8456
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 120.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        if (state.isProfileLoading || state.isMutating) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+                .imePadding(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = PohBottomNavClearance),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
             item {
-                LinearProgressIndicator(
-                    color = PohMint,
-                    trackColor = PohGlassFill,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(50))
+                SubScreenTopBar(
+                    title = "Pengaturan Toko",
+                    subtitle = "Jam operasional, lokasi pin, radius antar & Telegram",
+                    onBack = onBack
                 )
             }
-        }
-
-        item {
-            SubScreenTopBar(
-                title = "Pengaturan Toko",
-                subtitle = "Jam operasional, lokasi pin, radius antar & Telegram",
-                onBack = onBack
-            )
-        }
 
         // 1. Tutup Sementara Toggle
         item {
@@ -213,20 +220,37 @@ fun PengaturanScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("08:00" to "21:00", "09:00" to "22:00", "" to "").forEach { (o, c) ->
                         val chipLabel = if (o.isEmpty()) "24 Jam" else "$o–$c"
+                        val isActivePreset = openTime.trim() == o && closeTime.trim() == c
+                        val chipBg by animateColorAsState(
+                            targetValue = if (isActivePreset) PohTealPrimary else PohGlassFill,
+                            animationSpec = tween(180),
+                            label = "preset_bg_$chipLabel"
+                        )
+                        val chipBorder by animateColorAsState(
+                            targetValue = if (isActivePreset) PohMint.copy(alpha = 0.72f) else PohBorderGlass,
+                            animationSpec = tween(180),
+                            label = "preset_border_$chipLabel"
+                        )
+                        val chipText by animateColorAsState(
+                            targetValue = if (isActivePreset) PohOnAccent else PohMint,
+                            animationSpec = tween(180),
+                            label = "preset_text_$chipLabel"
+                        )
                         Surface(
                             onClick = {
                                 openTime = o
                                 closeTime = c
                             },
                             shape = RoundedCornerShape(12.dp),
-                            color = PohGlassFill,
-                            border = BorderStroke(1.dp, PohBorderGlass)
+                            color = chipBg,
+                            border = BorderStroke(1.dp, chipBorder)
                         ) {
                             Text(
                                 text = chipLabel,
                                 style = MonoMetricSmall,
-                                color = PohMint,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                color = chipText,
+                                fontWeight = if (isActivePreset) FontWeight.Bold else FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                             )
                         }
                     }
@@ -253,6 +277,7 @@ fun PengaturanScreen(
                             Text("Ketuk peta atur pin • server sinkronkan alamat otomatis", style = MaterialTheme.typography.bodySmall, color = PohTextSecondary)
                         }
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
                     StatusPill(
                         text = if (parsedRadius == null) "Tanpa Batas" else "${radiusText} km",
                         color = if (parsedRadius == null) PohInfo else PohMint
@@ -270,17 +295,23 @@ fun PengaturanScreen(
                         lng = newLng
                     }
                 )
-                if (lat != null && lng != null) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    GlassOutlinedButton(
-                        text = "Hapus Pin Lokasi",
-                        icon = PohIcons.X,
-                        tint = PohTextSecondary,
-                        onClick = {
-                            lat = null
-                            lng = null
-                        }
-                    )
+                AnimatedVisibility(
+                    visible = lat != null && lng != null,
+                    enter = fadeIn(tween(180)) + expandVertically(),
+                    exit = fadeOut(tween(140)) + shrinkVertically()
+                ) {
+                    Column {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        GlassOutlinedButton(
+                            text = "Hapus Pin Lokasi",
+                            icon = PohIcons.X,
+                            tint = PohTextSecondary,
+                            onClick = {
+                                lat = null
+                                lng = null
+                            }
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.height(12.dp))
                 GlassTextField(
@@ -329,15 +360,25 @@ fun PengaturanScreen(
                     tag = "telegram_chat_id_input"
                 )
 
-                if (!state.lastTelegramTestMessage.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    GlassInnerBox(contentPadding = PaddingValues(10.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(PohIcons.CheckCircle, contentDescription = null, tint = PohSuccess, modifier = Modifier.size(16.dp))
-                            Text(state.lastTelegramTestMessage, style = MaterialTheme.typography.bodySmall, color = PohSuccess)
+                AnimatedVisibility(
+                    visible = !state.lastTelegramTestMessage.isNullOrBlank(),
+                    enter = fadeIn(tween(180)) + expandVertically(),
+                    exit = fadeOut(tween(140)) + shrinkVertically()
+                ) {
+                    Column {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        GlassInnerBox(contentPadding = PaddingValues(10.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(PohIcons.CheckCircle, contentDescription = null, tint = PohSuccess, modifier = Modifier.size(16.dp))
+                                Text(
+                                    text = state.lastTelegramTestMessage.orEmpty(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = PohSuccess
+                                )
+                            }
                         }
                     }
                 }
@@ -386,6 +427,11 @@ fun PengaturanScreen(
                 }
             )
         }
+        }
+        GlassOverlayLoadingBar(
+            visible = state.isProfileLoading || state.isMutating,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
     }
 }
 
@@ -425,44 +471,32 @@ fun TagihanScreen(
         .filter { it.isActive }
         .sortedBy { it.sortOrder }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 120.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        if (state.isBillingLoading || state.isMutating) {
-            item {
-                LinearProgressIndicator(
-                    color = PohMint,
-                    trackColor = PohGlassFill,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(50))
-                )
-            }
-        }
-
-        item {
-            SubScreenTopBar(
-                title = "Tagihan & Langganan",
-                subtitle = "Paket ${billing.tenant.packageName.ifBlank { "-" }} • ${billing.tenant.status.ifBlank { "-" }}",
-                onBack = onBack,
-                trailing = {
-                    Surface(
-                        onClick = onRefresh,
-                        shape = CircleShape,
-                        color = PohGlassFill,
-                        border = BorderStroke(1.dp, PohBorderGlass),
-                        modifier = Modifier.size(44.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(PohIcons.Refresh, contentDescription = "Muat ulang tagihan", tint = PohMint, modifier = Modifier.size(18.dp))
+    Box(modifier = Modifier.fillMaxSize()) {
+        GlassPullToRefresh(
+            isRefreshing = state.isBillingLoading,
+            onRefresh = onRefresh
+        ) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .navigationBarsPadding(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = PohBottomNavClearance),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                item {
+                    SubScreenTopBar(
+                        title = "Tagihan & Langganan",
+                        subtitle = "Paket ${billing.tenant.packageName.ifBlank { "-" }} • ${billing.tenant.status.ifBlank { "-" }}",
+                        onBack = onBack,
+                        trailing = {
+                            ThemeModeToggleButton(
+                                buttonSize = 44.dp,
+                                iconSize = 18.dp,
+                                tag = "theme_toggle_billing_button"
+                            )
                         }
-                    }
+                    )
                 }
-            )
-        }
 
         // Dynamic Subscription Summary from server (monthlyFee & tenant status)
         item {
@@ -605,6 +639,12 @@ fun TagihanScreen(
                 )
             }
         }
+            }
+        }
+        GlassOverlayLoadingBar(
+            visible = state.isMutating,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
     }
 
     zoomImagePair?.let { (title, url) ->
@@ -645,6 +685,7 @@ private fun BillingInvoiceCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -655,9 +696,12 @@ private fun BillingInvoiceCard(
                 Text(
                     text = invoice.period,
                     style = MonoMetricSmall,
-                    color = PohTextMuted
+                    color = PohTextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
+            Spacer(modifier = Modifier.width(8.dp))
             StatusPill(
                 text = st.label,
                 color = statusColor,
@@ -696,10 +740,14 @@ private fun BillingInvoiceCard(
                 text = formatRupiah(invoice.amount.toLong()),
                 style = MonoMetricLarge,
                 color = PohMint,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
 
             if (st != InvoiceStatus.LUNAS) {
+                Spacer(modifier = Modifier.width(10.dp))
                 GlassPrimaryButton(
                     text = if (proofFullUrl != null) "Ganti Bukti" else "Upload Bukti",
                     icon = PohIcons.Upload,
@@ -733,20 +781,22 @@ private fun BillingInvoiceCard(
                         if (ai == null) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                StatusPill(text = "Cek AI belum selesai", color = PohInfo, backgroundColor = PohInfoBg)
+                                Box(modifier = Modifier.weight(1f)) {
+                                    StatusPill(text = "Cek AI belum selesai", color = PohInfo, backgroundColor = PohInfoBg)
+                                }
                                 Surface(
                                     onClick = onRefresh,
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = RoundedCornerShape(10.dp),
                                     color = PohInfoBg
                                 ) {
                                     Text(
                                         text = "Refresh",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = PohInfo,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                     )
                                 }
                             }

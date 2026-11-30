@@ -1,5 +1,15 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -14,6 +24,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,7 +35,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -69,17 +80,22 @@ import com.example.ui.theme.GlassEmptyState
 import com.example.ui.theme.GlassIconBadge
 import com.example.ui.theme.GlassInnerBox
 import com.example.ui.theme.GlassOutlinedButton
+import com.example.ui.theme.GlassOverlayLoadingBar
+import com.example.ui.theme.GlassPullToRefresh
 import com.example.ui.theme.MonoMetricLarge
 import com.example.ui.theme.MonoMetricSmall
 import com.example.ui.theme.PohBorderGlass
 import com.example.ui.theme.PohBorderSubtle
+import com.example.ui.theme.PohBottomNavClearance
 import com.example.ui.theme.PohCharcoalBg
 import com.example.ui.theme.PohCharcoalDeep
 import com.example.ui.theme.PohDanger
 import com.example.ui.theme.PohDangerBg
 import com.example.ui.theme.PohGlassFill
+import com.example.ui.theme.PohGlassInset
 import com.example.ui.theme.PohInfo
 import com.example.ui.theme.PohMint
+import com.example.ui.theme.PohOnAccent
 import com.example.ui.theme.PohPurple
 import com.example.ui.theme.PohSuccess
 import com.example.ui.theme.PohSuccessBg
@@ -92,6 +108,7 @@ import com.example.ui.theme.PohTextSecondary
 import com.example.ui.theme.PohWarning
 import com.example.ui.theme.PohWarningBg
 import com.example.ui.theme.StatusPill
+import com.example.ui.theme.ThemeModeToggleButton
 import com.example.ui.theme.formatRupiah
 import com.example.ui.theme.formatRupiahCompact
 import com.example.viewmodel.PohAdminUiState
@@ -116,23 +133,17 @@ fun RingkasanScreen(
         if (o.isNullOrBlank() || c.isNullOrBlank()) "Buka 24 Jam" else "$o–$c WIB"
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 120.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+    GlassPullToRefresh(
+        isRefreshing = state.isDashboardLoading,
+        onRefresh = onRefresh
     ) {
-        if (state.isDashboardLoading) {
-            item {
-                LinearProgressIndicator(
-                    color = PohMint,
-                    trackColor = PohGlassFill,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(50))
-                )
-            }
-        }
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = PohBottomNavClearance),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
 
         // 1. Header: Store Logo + Name + Buka/Tutup + Refresh + Notifications Bell
         item {
@@ -185,8 +196,16 @@ fun RingkasanScreen(
                 }
 
                 // Store Buka / Tutup live pill toggle
-                val openColor = if (state.isStoreOpen) PohSuccess else PohDanger
-                val openBg = if (state.isStoreOpen) PohSuccessBg else PohDangerBg
+                val openColor by animateColorAsState(
+                    targetValue = if (state.isStoreOpen) PohSuccess else PohDanger,
+                    animationSpec = tween(220),
+                    label = "store_open_fg"
+                )
+                val openBg by animateColorAsState(
+                    targetValue = if (state.isStoreOpen) PohSuccessBg else PohDangerBg,
+                    animationSpec = tween(220),
+                    label = "store_open_bg"
+                )
                 Surface(
                     onClick = onToggleStoreOpen,
                     enabled = !state.isMutating,
@@ -194,7 +213,7 @@ fun RingkasanScreen(
                     color = openBg,
                     border = BorderStroke(1.dp, openColor.copy(alpha = 0.5f)),
                     modifier = Modifier
-                        .height(38.dp)
+                        .height(40.dp)
                         .testTag("store_status_toggle")
                 ) {
                     Row(
@@ -218,25 +237,12 @@ fun RingkasanScreen(
 
                 Spacer(modifier = Modifier.width(6.dp))
 
-                // Refresh button
-                Surface(
-                    onClick = onRefresh,
-                    shape = CircleShape,
-                    color = PohGlassFill,
-                    border = BorderStroke(1.dp, PohBorderGlass),
-                    modifier = Modifier
-                        .size(40.dp)
-                        .testTag("refresh_dashboard_button")
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = PohIcons.Refresh,
-                            contentDescription = "Muat ulang",
-                            tint = PohMint,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
+                // Light / Dark theme swap button
+                ThemeModeToggleButton(
+                    buttonSize = 40.dp,
+                    iconSize = 18.dp,
+                    tag = "theme_toggle_dashboard_button"
+                )
 
                 Spacer(modifier = Modifier.width(6.dp))
 
@@ -283,9 +289,13 @@ fun RingkasanScreen(
             }
         }
 
-        // Closed status banner
-        if (!state.isStoreOpen) {
-            item {
+        // Closed status banner with smooth reveal
+        item {
+            AnimatedVisibility(
+                visible = !state.isStoreOpen,
+                enter = fadeIn(tween(200)) + expandVertically(tween(220)),
+                exit = fadeOut(tween(160)) + shrinkVertically(tween(180))
+            ) {
                 GlassCard(
                     contentPadding = PaddingValues(14.dp),
                     onClick = onToggleStoreOpen
@@ -443,6 +453,11 @@ fun RingkasanScreen(
             }
         }
     }
+        GlassOverlayLoadingBar(
+            visible = state.isMutating,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+    }
 
     // Notifications Modal Bottom Sheet (GET / PATCH admin/notifications)
     if (showNotificationsSheet) {
@@ -455,8 +470,9 @@ fun RingkasanScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
                     .padding(horizontal = 18.dp, vertical = 8.dp)
-                    .padding(bottom = 28.dp),
+                    .padding(bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(
@@ -499,78 +515,85 @@ fun RingkasanScreen(
                         subtitle = "Belum ada pengingat tagihan untuk toko Anda."
                     )
                 } else {
-                    state.notifications.forEach { notif ->
-                        val tint = when {
-                            notif.stage.startsWith("H+") -> PohDanger
-                            notif.stage == "H-0" -> PohWarning
-                            else -> PohMint
-                        }
-                        GlassCard(
-                            highlightBorder = notif.isUnread,
-                            contentPadding = PaddingValues(14.dp),
-                            onClick = {
-                                showNotificationsSheet = false
-                                onOpenNotification(notif)
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 460.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(state.notifications, key = { it.id }) { notif ->
+                            val tint = when {
+                                notif.stage.startsWith("H+") -> PohDanger
+                                notif.stage == "H-0" -> PohWarning
+                                else -> PohMint
                             }
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.Top,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            GlassCard(
+                                highlightBorder = notif.isUnread,
+                                contentPadding = PaddingValues(14.dp),
+                                onClick = {
+                                    showNotificationsSheet = false
+                                    onOpenNotification(notif)
+                                }
                             ) {
-                                GlassIconBadge(
-                                    icon = PohIcons.Money,
-                                    tint = tint,
-                                    bgColor = tint.copy(alpha = 0.16f),
-                                    size = 38.dp,
-                                    iconSize = 18.dp
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            StatusPill(text = notif.stage.ifBlank { "Info" }, color = tint)
-                                            Text(
-                                                text = notif.period,
-                                                style = MonoMetricSmall,
-                                                color = PohTextSecondary
-                                            )
-                                        }
-                                        if (notif.isUnread) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(8.dp)
-                                                    .clip(CircleShape)
-                                                    .background(PohMint)
-                                            )
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Text(
-                                        text = notif.message,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = PohTextPrimary
+                                Row(
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    GlassIconBadge(
+                                        icon = PohIcons.Money,
+                                        tint = tint,
+                                        bgColor = tint.copy(alpha = 0.16f),
+                                        size = 38.dp,
+                                        iconSize = 18.dp
                                     )
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                StatusPill(text = notif.stage.ifBlank { "Info" }, color = tint)
+                                                Text(
+                                                    text = notif.period,
+                                                    style = MonoMetricSmall,
+                                                    color = PohTextSecondary
+                                                )
+                                            }
+                                            if (notif.isUnread) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(8.dp)
+                                                        .clip(CircleShape)
+                                                        .background(PohMint)
+                                                )
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.height(6.dp))
                                         Text(
-                                            text = formatRupiah(notif.amount.toLong()),
-                                            style = MonoMetricSmall,
-                                            color = PohMint
+                                            text = notif.message,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = PohTextPrimary
                                         )
-                                        Text(
-                                            text = formatIsoToWib(notif.sentAt),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = PohTextMuted
-                                        )
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = formatRupiah(notif.amount.toLong()),
+                                                style = MonoMetricSmall,
+                                                color = PohMint
+                                            )
+                                            Text(
+                                                text = formatIsoToWib(notif.sentAt),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = PohTextMuted
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -692,16 +715,26 @@ private fun RevenueChartCard(
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0x990A1513))
+                    .background(PohGlassInset)
                     .border(1.dp, PohBorderGlass, RoundedCornerShape(12.dp))
                     .padding(3.dp)
             ) {
                 ChartRange.entries.forEach { option ->
                     val active = option == range
+                    val tabBg by animateColorAsState(
+                        targetValue = if (active) PohTealPrimary else Color.Transparent,
+                        animationSpec = tween(180),
+                        label = "chart_tab_bg"
+                    )
+                    val tabText by animateColorAsState(
+                        targetValue = if (active) PohOnAccent else PohTextSecondary,
+                        animationSpec = tween(180),
+                        label = "chart_tab_fg"
+                    )
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(9.dp))
-                            .background(if (active) PohTealPrimary else Color.Transparent)
+                            .background(tabBg)
                             .clickable { onSelectRange(option) }
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                             .testTag("chart_toggle_${option.name.lowercase()}"),
@@ -710,7 +743,7 @@ private fun RevenueChartCard(
                         Text(
                             text = if (option == ChartRange.HARIAN) "Hari" else "Bulan",
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (active) PohTextPrimary else PohTextSecondary,
+                            color = tabText,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
                         )
                     }
@@ -757,6 +790,12 @@ private fun RevenueChartCard(
             }
         }
 
+        val animatedProgress by animateFloatAsState(
+            targetValue = if (displayPoints.isEmpty()) 0f else 1f,
+            animationSpec = spring(stiffness = Spring.StiffnessLow),
+            label = "chart_bars_anim"
+        )
+
         Spacer(modifier = Modifier.height(16.dp))
 
         Canvas(
@@ -766,6 +805,7 @@ private fun RevenueChartCard(
         ) {
             val w = size.width
             val h = size.height
+            if (w <= 0f || h <= 0f || displayPoints.isEmpty()) return@Canvas
             val slotW = w / displayPoints.size
             val barW = (slotW * 0.44f).coerceAtMost(32.dp.toPx())
             val topPad = 14.dp.toPx()
@@ -779,8 +819,8 @@ private fun RevenueChartCard(
 
             val linePath = Path()
             displayPoints.forEachIndexed { idx, pt ->
-                val ratio = (pt.total.toFloat() / maxVal.toFloat()).coerceIn(0.06f, 1f)
-                val barH = chartH * ratio
+                val ratio = ((pt.total.toFloat() / maxVal.toFloat()).coerceIn(0.06f, 1f)) * animatedProgress
+                val barH = (chartH * ratio).coerceAtLeast(4.dp.toPx())
                 val centerX = slotW * idx + slotW / 2f
                 val topY = topPad + (chartH - barH)
                 val isSelected = idx == selectedIdx

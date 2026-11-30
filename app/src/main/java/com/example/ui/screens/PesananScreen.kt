@@ -3,6 +3,14 @@ package com.example.ui.screens
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,17 +26,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -60,7 +73,9 @@ import com.example.ui.theme.GlassCard
 import com.example.ui.theme.GlassEmptyState
 import com.example.ui.theme.GlassIconBadge
 import com.example.ui.theme.GlassInnerBox
+import com.example.ui.theme.GlassOverlayLoadingBar
 import com.example.ui.theme.GlassPrimaryButton
+import com.example.ui.theme.GlassPullToRefresh
 import com.example.ui.theme.GlassSearchBar
 import com.example.ui.theme.GlassTextField
 import com.example.ui.theme.InteractiveMapPinCard
@@ -68,10 +83,13 @@ import com.example.ui.theme.MonoMetricLarge
 import com.example.ui.theme.MonoMetricSmall
 import com.example.ui.theme.PohBorderGlass
 import com.example.ui.theme.PohBorderSubtle
+import com.example.ui.theme.PohBottomNavClearance
 import com.example.ui.theme.PohCharcoalDeep
 import com.example.ui.theme.PohDanger
 import com.example.ui.theme.PohGlassFill
 import com.example.ui.theme.PohMint
+import com.example.ui.theme.PohNeutralPillBg
+import com.example.ui.theme.PohOnAccent
 import com.example.ui.theme.PohSurfaceElevated
 import com.example.ui.theme.PohTealAccent
 import com.example.ui.theme.PohTealPrimary
@@ -80,6 +98,7 @@ import com.example.ui.theme.PohTextPrimary
 import com.example.ui.theme.PohTextSecondary
 import com.example.ui.theme.StatusPill
 import com.example.ui.theme.SubScreenTopBar
+import com.example.ui.theme.ThemeModeToggleButton
 import com.example.ui.theme.formatRupiah
 import com.example.viewmodel.PohAdminUiState
 import java.util.Locale
@@ -97,44 +116,49 @@ fun PesananScreen(
 ) {
     val selectedOrder = state.orders.find { it.id == state.selectedOrderId }
 
-    if (selectedOrder != null) {
-        OrderDetailView(
-            order = selectedOrder,
-            isMutating = state.isMutating,
-            onBack = onCloseOrder,
-            onUpdateStatus = { newStatus, reason -> onUpdateStatus(selectedOrder.id, newStatus, reason) },
-            onShowMessage = onShowMessage
-        )
-        return
-    }
-
-    val filteredOrders = state.orders.filter { order ->
-        val q = state.orderSearchQuery.trim()
-        q.isEmpty() ||
-            order.customerName.contains(q, ignoreCase = true) ||
-            order.code.contains(q, ignoreCase = true) ||
-            (order.tableNumber?.contains(q, ignoreCase = true) == true)
-    }
-
-    val totalCount = state.orderCounts[""] ?: state.orders.size
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 120.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        if (state.isOrdersLoading) {
-            item {
-                LinearProgressIndicator(
-                    color = PohMint,
-                    trackColor = PohGlassFill,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(50))
-                )
+    AnimatedContent(
+        targetState = selectedOrder,
+        contentKey = { it?.id },
+        transitionSpec = {
+            if (targetState != null) {
+                (fadeIn(tween(200)) + slideInHorizontally(tween(200)) { it / 10 }) togetherWith fadeOut(tween(140))
+            } else {
+                fadeIn(tween(180)) togetherWith fadeOut(tween(140))
             }
-        }
+        },
+        label = "order_list_detail"
+    ) { activeOrder ->
+        if (activeOrder != null) {
+            OrderDetailView(
+                order = activeOrder,
+                isMutating = state.isMutating,
+                onBack = onCloseOrder,
+                onUpdateStatus = { newStatus, reason -> onUpdateStatus(activeOrder.id, newStatus, reason) },
+                onShowMessage = onShowMessage
+            )
+        } else {
+            val filteredOrders = state.orders.filter { order ->
+                val q = state.orderSearchQuery.trim()
+                q.isEmpty() ||
+                    order.customerName.contains(q, ignoreCase = true) ||
+                    order.code.contains(q, ignoreCase = true) ||
+                    (order.tableNumber?.contains(q, ignoreCase = true) == true)
+            }
+
+            val totalCount = state.orderCounts[""] ?: state.orders.size
+
+            GlassPullToRefresh(
+                isRefreshing = state.isOrdersLoading,
+                onRefresh = onRefresh
+            ) {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .navigationBarsPadding()
+                        .imePadding(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = PohBottomNavClearance),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
 
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -155,19 +179,11 @@ fun PesananScreen(
                             color = PohTextSecondary
                         )
                     }
-                    Surface(
-                        onClick = onRefresh,
-                        shape = CircleShape,
-                        color = PohGlassFill,
-                        border = BorderStroke(1.dp, PohBorderGlass),
-                        modifier = Modifier
-                            .size(44.dp)
-                            .testTag("refresh_orders_button")
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(PohIcons.Refresh, contentDescription = "Muat ulang pesanan", tint = PohMint, modifier = Modifier.size(19.dp))
-                        }
-                    }
+                    ThemeModeToggleButton(
+                        buttonSize = 44.dp,
+                        iconSize = 19.dp,
+                        tag = "theme_toggle_orders_button"
+                    )
                 }
 
                 GlassSearchBar(
@@ -199,20 +215,23 @@ fun PesananScreen(
             }
         }
 
-        if (filteredOrders.isEmpty() && !state.isOrdersLoading) {
-            item {
-                GlassEmptyState(
-                    icon = PohIcons.Receipt,
-                    title = "Belum Ada Pesanan",
-                    subtitle = "Tidak ditemukan pesanan untuk filter atau pencarian ini."
-                )
-            }
-        } else {
-            items(filteredOrders, key = { it.id }) { order ->
-                OrderListCard(
-                    order = order,
-                    onClick = { onOpenOrder(order.id) }
-                )
+                    if (filteredOrders.isEmpty() && !state.isOrdersLoading) {
+                        item {
+                            GlassEmptyState(
+                                icon = PohIcons.Receipt,
+                                title = "Belum Ada Pesanan",
+                                subtitle = "Tidak ditemukan pesanan untuk filter atau pencarian ini."
+                            )
+                        }
+                    } else {
+                        items(filteredOrders, key = { it.id }) { order ->
+                            OrderListCard(
+                                order = order,
+                                onClick = { onOpenOrder(order.id) }
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -225,11 +244,26 @@ private fun OrderFilterChip(
     selected: Boolean,
     onClick: () -> Unit
 ) {
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) PohTealPrimary else PohGlassFill,
+        animationSpec = tween(180),
+        label = "chip_bg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) PohMint else PohBorderGlass,
+        animationSpec = tween(180),
+        label = "chip_border"
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (selected) PohOnAccent else PohTextSecondary,
+        animationSpec = tween(180),
+        label = "chip_text"
+    )
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(50),
-        color = if (selected) PohTealPrimary else PohGlassFill,
-        border = BorderStroke(1.dp, if (selected) PohMint else PohBorderGlass),
+        color = bgColor,
+        border = BorderStroke(1.dp, borderColor),
         modifier = Modifier
             .height(38.dp)
             .testTag("order_filter_${label.lowercase()}")
@@ -242,28 +276,30 @@ private fun OrderFilterChip(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
-                color = if (selected) PohCharcoalDeep else PohTextSecondary,
+                color = textColor,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
             )
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
                     .background(
-                        if (selected) PohCharcoalDeep.copy(alpha = 0.22f)
-                        else PohTealPrimary.copy(alpha = 0.22f)
+                        if (selected) Color.Black.copy(alpha = 0.22f)
+                        else PohTealPrimary.copy(alpha = 0.16f)
                     )
                     .padding(horizontal = 6.dp, vertical = 1.dp)
             ) {
                 Text(
                     text = "$count",
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (selected) PohCharcoalDeep else PohMint
+                    color = if (selected) PohOnAccent else PohMint,
+                    fontWeight = FontWeight.Bold
                 )
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OrderListCard(
     order: Order,
@@ -287,20 +323,25 @@ private fun OrderListCard(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
             ) {
                 Text(
                     text = order.code,
                     style = MonoMetricSmall,
                     color = PohMint,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
                 )
                 Text(
                     text = "• ${formatIsoToWib(order.createdAt, includeDate = false)}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = PohTextMuted
+                    color = PohTextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
+            Spacer(modifier = Modifier.width(8.dp))
             StatusPill(text = status.label, color = statusColor, backgroundColor = statusBg)
         }
 
@@ -315,12 +356,14 @@ private fun OrderListCard(
                 Text(
                     text = order.customerName.ifBlank { "Pelanggan" },
                     style = MaterialTheme.typography.titleMedium,
-                    color = PohTextPrimary
+                    color = PohTextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(4.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                Spacer(modifier = Modifier.height(5.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     val distLabel = order.distanceKm?.let { String.format(Locale.US, " • %.1f km", it) }.orEmpty()
                     StatusPill(
@@ -335,10 +378,11 @@ private fun OrderListCard(
                     StatusPill(
                         text = order.paymentMethod,
                         color = PohTextSecondary,
-                        backgroundColor = Color(0x33FFFFFF)
+                        backgroundColor = PohNeutralPillBg
                     )
                 }
             }
+            Spacer(modifier = Modifier.width(10.dp))
             Column(horizontalAlignment = Alignment.End) {
                 Text(
                     text = formatRupiah(order.subtotal.toLong()),
@@ -400,11 +444,14 @@ private fun OrderDetailView(
 
     val proofFullUrl = resolvePohImageUrl(order.paymentProofUrl)
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 120.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = PohBottomNavClearance),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
         item {
             SubScreenTopBar(
                 title = order.code,
@@ -466,11 +513,19 @@ private fun OrderDetailView(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
                         Icon(PohIcons.User, contentDescription = null, tint = PohTextSecondary, modifier = Modifier.size(16.dp))
-                        Text(order.customerName, style = MaterialTheme.typography.bodyMedium, color = PohTextPrimary)
+                        Text(
+                            text = order.customerName,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = PohTextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -644,7 +699,7 @@ private fun OrderDetailView(
 
         // Strict Server State-Machine Status Panel
         item {
-            GlassCard {
+            GlassCard(modifier = Modifier.animateContentSize()) {
                 Text("Ubah Status Pesanan", style = MaterialTheme.typography.titleMedium, color = PohTextPrimary)
                 Spacer(modifier = Modifier.height(4.dp))
                 if (allowedNext.isEmpty()) {
@@ -666,23 +721,25 @@ private fun OrderDetailView(
                     ) {
                         allowedNext.forEach { nextStatus ->
                             val (c, bg) = orderStatusStyle(nextStatus)
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(bg)
-                                    .border(1.dp, c.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
-                                    .clickable(enabled = !isMutating) {
-                                        if (nextStatus == OrderStatus.DIBATALKAN) {
-                                            cancelReason = ""
-                                            showCancelDialog = true
-                                        } else {
-                                            onUpdateStatus(nextStatus, null)
-                                        }
+                            Surface(
+                                onClick = {
+                                    if (nextStatus == OrderStatus.DIBATALKAN) {
+                                        cancelReason = ""
+                                        showCancelDialog = true
+                                    } else {
+                                        onUpdateStatus(nextStatus, null)
                                     }
-                                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                                },
+                                enabled = !isMutating,
+                                shape = RoundedCornerShape(14.dp),
+                                color = bg,
+                                border = BorderStroke(1.dp, c.copy(alpha = 0.65f)),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
                                     .testTag("change_status_${nextStatus.apiValue.lowercase()}")
                             ) {
                                 Row(
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
@@ -706,6 +763,11 @@ private fun OrderDetailView(
             }
         }
     }
+        GlassOverlayLoadingBar(
+            visible = isMutating,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+    }
 
     if (showCancelDialog) {
         AlertDialog(
@@ -715,7 +777,10 @@ private fun OrderDetailView(
             textContentColor = PohTextSecondary,
             title = { Text("Batalkan Pesanan ${order.code}?") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Text(
                         text = "Stok produk yang terpotong akan dikembalikan otomatis oleh server.",
                         style = MaterialTheme.typography.bodySmall,

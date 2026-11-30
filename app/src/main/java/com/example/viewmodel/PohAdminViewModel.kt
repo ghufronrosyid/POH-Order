@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 enum class AuthStatus {
     CHECKING,
@@ -153,7 +154,10 @@ class PohAdminViewModel(
                 _uiState.update { it.copy(authStatus = AuthStatus.UNAUTHENTICATED) }
                 return@launch
             }
-            when (val res = repository.getPengaturan()) {
+            val res = withTimeoutOrNull(8_000L) {
+                repository.getPengaturan()
+            } ?: ApiResult.Error("Koneksi lambat, tarik ke bawah untuk muat ulang.")
+            when (res) {
                 is ApiResult.Success -> {
                     _uiState.update {
                         it.copy(

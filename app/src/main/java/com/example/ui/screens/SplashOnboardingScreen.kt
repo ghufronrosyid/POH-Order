@@ -20,6 +20,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -49,6 +50,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,16 +67,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.preferencesDataStore
 import com.example.R
 import com.example.ui.icons.PohIcons
 import com.example.ui.theme.GlassPrimaryButton
 import com.example.ui.theme.MonoMetricSmall
 import com.example.ui.theme.PohBorderGlass
+import com.example.ui.theme.PohBorderSubtle
 import com.example.ui.theme.PohCharcoalBg
 import com.example.ui.theme.PohGlassFill
 import com.example.ui.theme.PohGlassFillLight
@@ -85,28 +83,30 @@ import com.example.ui.theme.PohTealPrimary
 import com.example.ui.theme.PohTextMuted
 import com.example.ui.theme.PohTextPrimary
 import com.example.ui.theme.PohTextSecondary
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
+import com.example.ui.theme.pressScaleFeedback
 import kotlinx.coroutines.launch
 
-private val Context.pohOnboardingDataStore: DataStore<Preferences> by preferencesDataStore(
-    name = "poh_onboarding_prefs"
-)
-
 /**
- * Lightweight DataStore helper for tracking whether the admin has completed the 3-step splash intro.
+ * Synchronous SharedPreferences helper for tracking whether the admin has completed the 3-step splash intro.
+ * Avoids any async DataStore startup wait or blank/spinning initial frame.
  */
 object OnboardingPreferences {
-    private val KEY_HAS_SEEN_SPLASH = booleanPreferencesKey("has_seen_poh_agent_splash_v1")
+    private const val PREFS_NAME = "poh_onboarding_prefs_v2"
+    private const val KEY_HAS_SEEN_SPLASH = "has_seen_poh_agent_splash_v1"
 
-    fun hasSeenSplash(context: Context): Flow<Boolean> =
-        context.applicationContext.pohOnboardingDataStore.data.map { prefs ->
-            prefs[KEY_HAS_SEEN_SPLASH] ?: false
-        }
+    fun hasSeenSplash(context: Context): Boolean = runCatching {
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_HAS_SEEN_SPLASH, false)
+    }.getOrDefault(false)
 
-    suspend fun markSplashCompleted(context: Context) {
-        context.applicationContext.pohOnboardingDataStore.edit { prefs ->
-            prefs[KEY_HAS_SEEN_SPLASH] = true
+    fun markSplashCompleted(context: Context) {
+        runCatching {
+            context.applicationContext
+                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_HAS_SEEN_SPLASH, true)
+                .apply()
         }
     }
 }
@@ -307,9 +307,9 @@ fun SplashOnboardingScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Animated Pill Indicators
+            // Animated Pill Indicators (comfortable vertical tap target)
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 pohAgentSplashSteps.forEachIndexed { index, _ ->
@@ -321,28 +321,36 @@ fun SplashOnboardingScreen(
                     )
                     Box(
                         modifier = Modifier
-                            .height(9.dp)
-                            .width(dotWidth)
+                            .height(36.dp)
                             .clip(RoundedCornerShape(999.dp))
-                            .background(
-                                if (selected) {
-                                    Brush.horizontalGradient(listOf(PohTealAccent, PohMint))
-                                } else {
-                                    Brush.horizontalGradient(
-                                        listOf(
-                                            PohTextMuted.copy(alpha = 0.45f),
-                                            PohTextMuted.copy(alpha = 0.45f)
-                                        )
-                                    )
-                                }
-                            )
                             .clickable {
                                 scope.launch {
                                     pagerState.animateScrollToPage(index)
                                 }
                             }
-                            .testTag("splash_dot_${index + 1}")
-                    )
+                            .padding(horizontal = 4.dp)
+                            .testTag("splash_dot_${index + 1}"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .height(9.dp)
+                                .width(dotWidth)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(
+                                    if (selected) {
+                                        Brush.horizontalGradient(listOf(PohTealAccent, PohMint))
+                                    } else {
+                                        Brush.horizontalGradient(
+                                            listOf(
+                                                PohTextMuted.copy(alpha = 0.45f),
+                                                PohTextMuted.copy(alpha = 0.45f)
+                                            )
+                                        )
+                                    }
+                                )
+                        )
+                    }
                 }
             }
 
@@ -353,18 +361,20 @@ fun SplashOnboardingScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 AnimatedVisibility(visible = currentPage > 0) {
+                    val backInteraction = remember { MutableInteractionSource() }
                     Surface(
+                        onClick = {
+                            scope.launch {
+                                pagerState.animateScrollToPage(currentPage - 1)
+                            }
+                        },
+                        interactionSource = backInteraction,
                         shape = RoundedCornerShape(16.dp),
                         color = PohGlassFill,
                         border = BorderStroke(1.dp, PohBorderGlass),
                         modifier = Modifier
                             .size(52.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable {
-                                scope.launch {
-                                    pagerState.animateScrollToPage(currentPage - 1)
-                                }
-                            }
+                            .pressScaleFeedback(backInteraction)
                             .testTag("splash_back_button")
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -466,6 +476,8 @@ private fun SplashVisualArtworkCard(
     Box(
         modifier = modifier
             .drawBehind {
+                if (size.width <= 0f || size.height <= 0f) return@drawBehind
+                val glowRadius = (size.maxDimension * 0.68f).coerceAtLeast(1f)
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
@@ -474,8 +486,10 @@ private fun SplashVisualArtworkCard(
                             Color.Transparent
                         ),
                         center = Offset(size.width * 0.5f, size.height * 0.48f),
-                        radius = size.maxDimension * 0.68f
-                    )
+                        radius = glowRadius
+                    ),
+                    radius = glowRadius,
+                    center = Offset(size.width * 0.5f, size.height * 0.48f)
                 )
             }
             .padding(vertical = 4.dp),
@@ -490,7 +504,7 @@ private fun SplashVisualArtworkCard(
                     listOf(
                         PohMint.copy(alpha = 0.60f),
                         PohTealAccent.copy(alpha = 0.25f),
-                        Color.White.copy(alpha = 0.08f)
+                        PohBorderSubtle
                     )
                 )
             ),
@@ -525,7 +539,7 @@ private fun SplashVisualArtworkCard(
                 // Floating Glass Service Pill Badge
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = Color(0xCC0D1D19),
+                    color = PohGlassFill,
                     border = BorderStroke(1.dp, PohMint.copy(alpha = 0.42f)),
                     modifier = Modifier
                         .align(Alignment.BottomStart)

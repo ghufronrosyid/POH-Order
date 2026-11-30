@@ -5,6 +5,8 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,8 +19,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -30,7 +35,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -64,20 +68,23 @@ import com.example.ui.theme.GlassCard
 import com.example.ui.theme.GlassEmptyState
 import com.example.ui.theme.GlassIconBadge
 import com.example.ui.theme.GlassOutlinedButton
+import com.example.ui.theme.GlassOverlayLoadingBar
 import com.example.ui.theme.GlassPrimaryButton
+import com.example.ui.theme.GlassPullToRefresh
 import com.example.ui.theme.GlassSearchBar
 import com.example.ui.theme.GlassSegmentedControl
 import com.example.ui.theme.GlassSwitch
 import com.example.ui.theme.GlassTextField
 import com.example.ui.theme.MonoMetricSmall
 import com.example.ui.theme.PohBorderGlass
-import com.example.ui.theme.PohCharcoalDeep
+import com.example.ui.theme.PohBottomNavClearance
 import com.example.ui.theme.PohDanger
 import com.example.ui.theme.PohDangerBg
 import com.example.ui.theme.PohGlassFill
 import com.example.ui.theme.PohInfo
 import com.example.ui.theme.PohInfoBg
 import com.example.ui.theme.PohMint
+import com.example.ui.theme.PohOnAccent
 import com.example.ui.theme.PohSurfaceElevated
 import com.example.ui.theme.PohTealAccent
 import com.example.ui.theme.PohTealPrimary
@@ -87,6 +94,7 @@ import com.example.ui.theme.PohTextSecondary
 import com.example.ui.theme.PohWarning
 import com.example.ui.theme.PohWarningBg
 import com.example.ui.theme.StatusPill
+import com.example.ui.theme.ThemeModeToggleButton
 import com.example.ui.theme.formatRupiah
 import com.example.viewmodel.PohAdminUiState
 
@@ -121,55 +129,48 @@ fun ProdukScreen(
         matchesCat && matchesQ
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 120.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        if (state.isProductsLoading || state.isMutating) {
-            item {
-                LinearProgressIndicator(
-                    color = PohMint,
-                    trackColor = PohGlassFill,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(50))
-                )
-            }
-        }
-
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Produk & Kategori",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = PohTextPrimary
-                        )
-                        Text(
-                            text = "${state.products.size} produk • ${state.categories.size} kategori",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = PohTextSecondary
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Surface(
-                            onClick = onRefresh,
-                            shape = CircleShape,
-                            color = PohGlassFill,
-                            border = BorderStroke(1.dp, PohBorderGlass),
-                            modifier = Modifier.size(42.dp)
+    Box(modifier = Modifier.fillMaxSize()) {
+        GlassPullToRefresh(
+            isRefreshing = state.isProductsLoading,
+            onRefresh = onRefresh
+        ) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .navigationBarsPadding()
+                    .imePadding(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = PohBottomNavClearance),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(PohIcons.Refresh, contentDescription = "Muat ulang", tint = PohMint, modifier = Modifier.size(18.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Produk & Kategori",
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    color = PohTextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${state.products.size} produk • ${state.categories.size} kategori",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = PohTextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
-                        }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        ThemeModeToggleButton(
+                            buttonSize = 42.dp,
+                            iconSize = 18.dp,
+                            tag = "theme_toggle_products_button"
+                        )
                         GlassPrimaryButton(
                             text = if (segmentIdx == 0) "Tambah" else "Kategori",
                             icon = PohIcons.Plus,
@@ -268,6 +269,12 @@ fun ProdukScreen(
                 }
             }
         }
+            }
+        }
+        GlassOverlayLoadingBar(
+            visible = state.isMutating,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
     }
 
     if (showProductSheet) {
@@ -367,12 +374,27 @@ private fun CategoryFilterPill(
     selected: Boolean,
     onClick: () -> Unit
 ) {
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) PohTealPrimary else PohGlassFill,
+        animationSpec = tween(180),
+        label = "cat_pill_bg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) PohMint.copy(alpha = 0.72f) else PohBorderGlass,
+        animationSpec = tween(180),
+        label = "cat_pill_border"
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (selected) PohOnAccent else PohTextSecondary,
+        animationSpec = tween(180),
+        label = "cat_pill_text"
+    )
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(50),
-        color = if (selected) PohTealPrimary else PohGlassFill,
-        border = BorderStroke(1.dp, if (selected) PohMint else PohBorderGlass),
-        modifier = Modifier.height(36.dp)
+        color = bgColor,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = Modifier.height(38.dp)
     ) {
         Box(
             modifier = Modifier.padding(horizontal = 14.dp),
@@ -381,7 +403,10 @@ private fun CategoryFilterPill(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
-                color = if (selected) PohCharcoalDeep else PohTextSecondary
+                color = textColor,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -434,7 +459,7 @@ private fun ProductCard(
             Column(modifier = Modifier.weight(1f)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
@@ -479,18 +504,18 @@ private fun ProductCard(
                         )
                         GlassSwitch(checked = product.isActive, onCheckedChange = { onToggleActive() })
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Surface(
                             onClick = onEdit,
                             shape = CircleShape,
                             color = PohTealPrimary.copy(alpha = 0.2f),
                             border = BorderStroke(1.dp, PohMint.copy(alpha = 0.3f)),
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(42.dp)
                                 .testTag("edit_product_${product.id}")
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(PohIcons.Edit, contentDescription = "Edit produk", tint = PohMint, modifier = Modifier.size(16.dp))
+                                Icon(PohIcons.Edit, contentDescription = "Edit produk", tint = PohMint, modifier = Modifier.size(17.dp))
                             }
                         }
                         Surface(
@@ -499,11 +524,11 @@ private fun ProductCard(
                             color = PohDangerBg,
                             border = BorderStroke(1.dp, PohDanger.copy(alpha = 0.35f)),
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(42.dp)
                                 .testTag("delete_product_${product.id}")
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(PohIcons.Trash, contentDescription = "Hapus produk", tint = PohDanger, modifier = Modifier.size(16.dp))
+                                Icon(PohIcons.Trash, contentDescription = "Hapus produk", tint = PohDanger, modifier = Modifier.size(17.dp))
                             }
                         }
                     }
@@ -531,7 +556,9 @@ private fun CategoryCard(
                 Text(
                     text = category.name,
                     style = MaterialTheme.typography.titleMedium,
-                    color = PohTextPrimary
+                    color = PohTextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
@@ -540,16 +567,16 @@ private fun CategoryCard(
                     color = PohTealAccent
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Surface(
                     onClick = onEdit,
                     shape = CircleShape,
                     color = PohTealPrimary.copy(alpha = 0.2f),
                     border = BorderStroke(1.dp, PohMint.copy(alpha = 0.3f)),
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier.size(42.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(PohIcons.Edit, contentDescription = "Edit kategori", tint = PohMint, modifier = Modifier.size(16.dp))
+                        Icon(PohIcons.Edit, contentDescription = "Edit kategori", tint = PohMint, modifier = Modifier.size(17.dp))
                     }
                 }
                 Surface(
@@ -557,10 +584,10 @@ private fun CategoryCard(
                     shape = CircleShape,
                     color = PohDangerBg,
                     border = BorderStroke(1.dp, PohDanger.copy(alpha = 0.35f)),
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier.size(42.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(PohIcons.Trash, contentDescription = "Hapus kategori", tint = PohDanger, modifier = Modifier.size(16.dp))
+                        Icon(PohIcons.Trash, contentDescription = "Hapus kategori", tint = PohDanger, modifier = Modifier.size(17.dp))
                     }
                 }
             }
@@ -599,6 +626,8 @@ private fun ProductEditorSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp, vertical = 8.dp)
                 .padding(bottom = 28.dp),

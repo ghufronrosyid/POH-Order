@@ -6,6 +6,13 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,15 +25,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -57,16 +67,19 @@ import com.example.ui.theme.GlassCard
 import com.example.ui.theme.GlassIconBadge
 import com.example.ui.theme.GlassInnerBox
 import com.example.ui.theme.GlassOutlinedButton
+import com.example.ui.theme.GlassOverlayLoadingBar
 import com.example.ui.theme.GlassPrimaryButton
 import com.example.ui.theme.GlassSwitch
 import com.example.ui.theme.GlassTextField
 import com.example.ui.theme.MonoMetricSmall
 import com.example.ui.theme.PohBorderGlass
+import com.example.ui.theme.PohBottomNavClearance
 import com.example.ui.theme.PohDanger
 import com.example.ui.theme.PohDangerBg
 import com.example.ui.theme.PohGlassFill
 import com.example.ui.theme.PohInfo
 import com.example.ui.theme.PohMint
+import com.example.ui.theme.PohNeutralPillBg
 import com.example.ui.theme.PohSuccess
 import com.example.ui.theme.PohSuccessBg
 import com.example.ui.theme.PohSurfaceElevated
@@ -102,31 +115,22 @@ fun ProfilTokoScreen(
         if (uri != null) localLogoUri = uri
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 120.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        if (state.isProfileLoading || state.isMutating) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+                .imePadding(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = PohBottomNavClearance),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
             item {
-                LinearProgressIndicator(
-                    color = PohMint,
-                    trackColor = PohGlassFill,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(50))
+                SubScreenTopBar(
+                    title = "Profil Toko",
+                    subtitle = if (p.slug.isNotBlank()) "Slug: /${p.slug}" else "Identitas toko POH Order",
+                    onBack = onBack
                 )
             }
-        }
-
-        item {
-            SubScreenTopBar(
-                title = "Profil Toko",
-                subtitle = if (p.slug.isNotBlank()) "Slug: /${p.slug}" else "Identitas toko POH Order",
-                onBack = onBack
-            )
-        }
 
         item {
             GlassCard(highlightBorder = true) {
@@ -213,6 +217,11 @@ fun ProfilTokoScreen(
                 }
             }
         }
+        }
+        GlassOverlayLoadingBar(
+            visible = state.isProfileLoading || state.isMutating,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
     }
 }
 
@@ -242,31 +251,22 @@ fun PembayaranScreen(
 
     val qrisFullUrl = resolvePohImageUrl(config.qrisImageUrl)
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 120.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        if (state.isPaymentLoading || state.isMutating) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+                .imePadding(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = PohBottomNavClearance),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
             item {
-                LinearProgressIndicator(
-                    color = PohMint,
-                    trackColor = PohGlassFill,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(50))
+                SubScreenTopBar(
+                    title = "Metode Pembayaran",
+                    subtitle = "Atur QRIS, rekening transfer bank & tunai",
+                    onBack = onBack
                 )
             }
-        }
-
-        item {
-            SubScreenTopBar(
-                title = "Metode Pembayaran",
-                subtitle = "Atur QRIS, rekening transfer bank & tunai",
-                onBack = onBack
-            )
-        }
 
         // 1. QRIS
         item {
@@ -299,41 +299,47 @@ fun PembayaranScreen(
                     )
                 }
 
-                if (config.qrisEnabled) {
-                    Spacer(modifier = Modifier.height(14.dp))
-                    if (qrisFullUrl != null) {
-                        AsyncImage(
-                            model = qrisFullUrl,
-                            imageLoader = PohNetworkProvider.imageLoader,
-                            contentDescription = "Gambar QRIS Toko",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(220.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .border(1.dp, PohBorderGlass, RoundedCornerShape(16.dp))
+                AnimatedVisibility(
+                    visible = config.qrisEnabled,
+                    enter = fadeIn(tween(180)) + expandVertically(tween(220)),
+                    exit = fadeOut(tween(140)) + shrinkVertically(tween(180))
+                ) {
+                    Column {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        if (qrisFullUrl != null) {
+                            AsyncImage(
+                                model = qrisFullUrl,
+                                imageLoader = PohNetworkProvider.imageLoader,
+                                contentDescription = "Gambar QRIS Toko",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(220.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .border(1.dp, PohBorderGlass, RoundedCornerShape(16.dp))
+                            )
+                        } else {
+                            GlassInnerBox {
+                                Text(
+                                    text = "Belum ada gambar QRIS diunggah. Unggah gambar QRIS toko Anda di bawah ini.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = PohTextSecondary
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        GlassOutlinedButton(
+                            text = if (qrisFullUrl != null) "Ganti Gambar QRIS" else "Upload Gambar QRIS",
+                            icon = PohIcons.Upload,
+                            modifier = Modifier.fillMaxWidth(),
+                            tag = "upload_qris_button",
+                            onClick = {
+                                qrisPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            }
                         )
-                    } else {
-                        GlassInnerBox {
-                            Text(
-                                text = "Belum ada gambar QRIS diunggah. Unggah gambar QRIS toko Anda di bawah ini.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = PohTextSecondary
-                            )
-                        }
                     }
-                    Spacer(modifier = Modifier.height(12.dp))
-                    GlassOutlinedButton(
-                        text = if (qrisFullUrl != null) "Ganti Gambar QRIS" else "Upload Gambar QRIS",
-                        icon = PohIcons.Upload,
-                        modifier = Modifier.fillMaxWidth(),
-                        tag = "upload_qris_button",
-                        onClick = {
-                            qrisPicker.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        }
-                    )
                 }
             }
         }
@@ -369,95 +375,101 @@ fun PembayaranScreen(
                     )
                 }
 
-                if (config.transferEnabled) {
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (config.bankAccounts.isEmpty()) {
-                            GlassInnerBox {
-                                Text(
-                                    text = "Belum ada rekening bank terdaftar.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = PohTextSecondary
-                                )
-                            }
-                        } else {
-                            config.bankAccounts.forEachIndexed { index, bank ->
+                AnimatedVisibility(
+                    visible = config.transferEnabled,
+                    enter = fadeIn(tween(180)) + expandVertically(tween(220)),
+                    exit = fadeOut(tween(140)) + shrinkVertically(tween(180))
+                ) {
+                    Column {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (config.bankAccounts.isEmpty()) {
                                 GlassInnerBox {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = bank.bank,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                color = PohMint,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                            Spacer(modifier = Modifier.height(3.dp))
-                                            Text(
-                                                text = bank.number,
-                                                style = MonoMetricSmall,
-                                                color = PohTextPrimary,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                            Text(
-                                                text = "a.n. ${bank.holder}",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = PohTextSecondary
-                                            )
-                                        }
-                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            Surface(
-                                                onClick = {
-                                                    editingIndex = index
-                                                    showBankDialog = true
-                                                },
-                                                shape = CircleShape,
-                                                color = PohTealPrimary.copy(alpha = 0.22f),
-                                                border = BorderStroke(1.dp, PohMint.copy(alpha = 0.35f)),
-                                                modifier = Modifier.size(38.dp)
-                                            ) {
-                                                Box(contentAlignment = Alignment.Center) {
-                                                    Icon(PohIcons.Edit, contentDescription = "Edit rekening", tint = PohMint, modifier = Modifier.size(16.dp))
-                                                }
+                                    Text(
+                                        text = "Belum ada rekening bank terdaftar.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = PohTextSecondary
+                                    )
+                                }
+                            } else {
+                                config.bankAccounts.forEachIndexed { index, bank ->
+                                    GlassInnerBox {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = bank.bank,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    color = PohMint,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                Spacer(modifier = Modifier.height(3.dp))
+                                                Text(
+                                                    text = bank.number,
+                                                    style = MonoMetricSmall,
+                                                    color = PohTextPrimary,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                Text(
+                                                    text = "a.n. ${bank.holder}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = PohTextSecondary
+                                                )
                                             }
-                                            Surface(
-                                                onClick = {
-                                                    val updatedList = config.bankAccounts.filterIndexed { i, _ -> i != index }
-                                                    onSavePaymentSettings(
-                                                        config.copy(bankAccounts = updatedList),
-                                                        "Rekening ${bank.bank} dihapus"
-                                                    )
-                                                },
-                                                shape = CircleShape,
-                                                color = PohDangerBg,
-                                                border = BorderStroke(1.dp, PohDanger.copy(alpha = 0.35f)),
-                                                modifier = Modifier.size(38.dp)
-                                            ) {
-                                                Box(contentAlignment = Alignment.Center) {
-                                                    Icon(PohIcons.Trash, contentDescription = "Hapus rekening", tint = PohDanger, modifier = Modifier.size(16.dp))
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Surface(
+                                                    onClick = {
+                                                        editingIndex = index
+                                                        showBankDialog = true
+                                                    },
+                                                    shape = CircleShape,
+                                                    color = PohTealPrimary.copy(alpha = 0.22f),
+                                                    border = BorderStroke(1.dp, PohMint.copy(alpha = 0.35f)),
+                                                    modifier = Modifier.size(42.dp)
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Icon(PohIcons.Edit, contentDescription = "Edit rekening", tint = PohMint, modifier = Modifier.size(17.dp))
+                                                    }
+                                                }
+                                                Surface(
+                                                    onClick = {
+                                                        val updatedList = config.bankAccounts.filterIndexed { i, _ -> i != index }
+                                                        onSavePaymentSettings(
+                                                            config.copy(bankAccounts = updatedList),
+                                                            "Rekening ${bank.bank} dihapus"
+                                                        )
+                                                    },
+                                                    shape = CircleShape,
+                                                    color = PohDangerBg,
+                                                    border = BorderStroke(1.dp, PohDanger.copy(alpha = 0.35f)),
+                                                    modifier = Modifier.size(42.dp)
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Icon(PohIcons.Trash, contentDescription = "Hapus rekening", tint = PohDanger, modifier = Modifier.size(17.dp))
+                                                    }
                                                 }
                                             }
                                         }
                                     }
                                 }
                             }
-                        }
 
-                        if (config.bankAccounts.size < 10) {
-                            GlassPrimaryButton(
-                                text = "Tambah Rekening Bank",
-                                icon = PohIcons.Plus,
-                                enabled = !state.isMutating,
-                                modifier = Modifier.fillMaxWidth(),
-                                tag = "add_bank_account_button",
-                                onClick = {
-                                    editingIndex = null
-                                    showBankDialog = true
-                                }
-                            )
+                            if (config.bankAccounts.size < 10) {
+                                GlassPrimaryButton(
+                                    text = "Tambah Rekening Bank",
+                                    icon = PohIcons.Plus,
+                                    enabled = !state.isMutating,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    tag = "add_bank_account_button",
+                                    onClick = {
+                                        editingIndex = null
+                                        showBankDialog = true
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -495,31 +507,48 @@ fun PembayaranScreen(
                     )
                 }
 
-                if (config.tunaiEnabled) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    GlassTextField(
-                        value = tunaiNoteInput,
-                        onValueChange = { tunaiNoteInput = it },
-                        label = "Catatan Pembayaran Tunai",
-                        placeholder = "Contoh: Bayar langsung di kasir saat pengambilan"
-                    )
-                    if (tunaiNoteInput != config.tunaiNote) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        GlassOutlinedButton(
-                            text = "Simpan Catatan Tunai",
-                            icon = PohIcons.Check,
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = {
-                                onSavePaymentSettings(
-                                    config.copy(tunaiNote = tunaiNoteInput.trim()),
-                                    "Catatan pembayaran tunai disimpan"
+                AnimatedVisibility(
+                    visible = config.tunaiEnabled,
+                    enter = fadeIn(tween(180)) + expandVertically(tween(220)),
+                    exit = fadeOut(tween(140)) + shrinkVertically(tween(180))
+                ) {
+                    Column {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        GlassTextField(
+                            value = tunaiNoteInput,
+                            onValueChange = { tunaiNoteInput = it },
+                            label = "Catatan Pembayaran Tunai",
+                            placeholder = "Contoh: Bayar langsung di kasir saat pengambilan"
+                        )
+                        AnimatedVisibility(
+                            visible = tunaiNoteInput != config.tunaiNote,
+                            enter = fadeIn(tween(160)) + expandVertically(),
+                            exit = fadeOut(tween(120)) + shrinkVertically()
+                        ) {
+                            Column {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                GlassOutlinedButton(
+                                    text = "Simpan Catatan Tunai",
+                                    icon = PohIcons.Check,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = {
+                                        onSavePaymentSettings(
+                                            config.copy(tunaiNote = tunaiNoteInput.trim()),
+                                            "Catatan pembayaran tunai disimpan"
+                                        )
+                                    }
                                 )
                             }
-                        )
+                        }
                     }
                 }
             }
         }
+        }
+        GlassOverlayLoadingBar(
+            visible = state.isPaymentLoading || state.isMutating,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
     }
 
     if (showBankDialog) {
@@ -563,7 +592,10 @@ private fun BankAccountEditorDialog(
         textContentColor = PohTextSecondary,
         title = { Text(if (bank == null) "Tambah Rekening Bank" else "Edit Rekening Bank") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 GlassTextField(
                     value = bankName,
                     onValueChange = { bankName = it },
@@ -622,31 +654,21 @@ fun TipePesananScreen(
         if (dineInSupported && dineIn) add("DINE_IN")
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 120.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        if (state.isOrderTypesLoading || state.isMutating) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = PohBottomNavClearance),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
             item {
-                LinearProgressIndicator(
-                    color = PohMint,
-                    trackColor = PohGlassFill,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(50))
+                SubScreenTopBar(
+                    title = "Tipe Pesanan",
+                    subtitle = "Pilih layanan pemesanan yang aktif di storefront",
+                    onBack = onBack
                 )
             }
-        }
-
-        item {
-            SubScreenTopBar(
-                title = "Tipe Pesanan",
-                subtitle = "Pilih layanan pemesanan yang aktif di storefront",
-                onBack = onBack
-            )
-        }
 
         item {
             OrderTypeToggleCard(
@@ -711,6 +733,11 @@ fun TipePesananScreen(
                 )
             }
         }
+        }
+        GlassOverlayLoadingBar(
+            visible = state.isOrderTypesLoading || state.isMutating,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
     }
 }
 
@@ -724,6 +751,17 @@ private fun OrderTypeToggleCard(
     tag: String,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val iconTint by animateColorAsState(
+        targetValue = if (checked) accent else PohTextMuted,
+        animationSpec = tween(200),
+        label = "order_type_tint"
+    )
+    val iconBg by animateColorAsState(
+        targetValue = if (checked) accent.copy(alpha = 0.18f) else PohNeutralPillBg,
+        animationSpec = tween(200),
+        label = "order_type_bg"
+    )
+
     GlassCard(highlightBorder = checked) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -732,8 +770,8 @@ private fun OrderTypeToggleCard(
         ) {
             GlassIconBadge(
                 icon = icon,
-                tint = if (checked) accent else PohTextMuted,
-                bgColor = if (checked) accent.copy(alpha = 0.18f) else Color(0x22FFFFFF),
+                tint = iconTint,
+                bgColor = iconBg,
                 size = 46.dp,
                 iconSize = 22.dp
             )

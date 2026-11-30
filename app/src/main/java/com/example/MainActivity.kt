@@ -7,14 +7,17 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -44,10 +47,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,11 +59,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.model.BottomTab
@@ -82,19 +87,22 @@ import com.example.ui.screens.SplashOnboardingScreen
 import com.example.ui.screens.TagihanScreen
 import com.example.ui.screens.TipePesananScreen
 import com.example.ui.screens.VerifikasiScreen
-import kotlinx.coroutines.launch
 import com.example.ui.theme.DarkGlassBackdrop
 import com.example.ui.theme.PohBorderGlass
+import com.example.ui.theme.PohBorderSubtle
 import com.example.ui.theme.PohCharcoalBg
 import com.example.ui.theme.PohDanger
 import com.example.ui.theme.PohGlassNavFill
 import com.example.ui.theme.PohMint
 import com.example.ui.theme.PohOrderTheme
+import com.example.ui.theme.PohSnackbarBg
 import com.example.ui.theme.PohTealAccent
 import com.example.ui.theme.PohTealPrimary
 import com.example.ui.theme.PohTextMuted
 import com.example.ui.theme.PohTextPrimary
 import com.example.ui.theme.PohTextSecondary
+import com.example.ui.theme.PohThemeState
+import com.example.ui.theme.pressScaleFeedback
 import com.example.viewmodel.AuthStatus
 import com.example.viewmodel.PohAdminUiState
 import com.example.viewmodel.PohAdminViewModel
@@ -103,12 +111,22 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         PohNetworkProvider.init(applicationContext)
+        PohThemeState.init(applicationContext)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
         )
         setContent {
-            PohOrderTheme {
+            val isDark = PohThemeState.isDark
+            val view = LocalView.current
+            SideEffect {
+                runCatching {
+                    val controller = WindowCompat.getInsetsController(window, view)
+                    controller.isAppearanceLightStatusBars = !isDark
+                    controller.isAppearanceLightNavigationBars = !isDark
+                }
+            }
+            PohOrderTheme(darkTheme = isDark) {
                 PohOrderAdminApp()
             }
         }
@@ -122,9 +140,9 @@ fun PohOrderAdminApp(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val hasSeenSplash by OnboardingPreferences.hasSeenSplash(context)
-        .collectAsStateWithLifecycle(initialValue = null)
+    var hasSeenSplash by remember(context) {
+        mutableStateOf(OnboardingPreferences.hasSeenSplash(context))
+    }
     var forceReplaySplash by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.snackbarMessage) {
@@ -137,23 +155,19 @@ fun PohOrderAdminApp(
 
     DarkGlassBackdrop {
         Box(modifier = Modifier.fillMaxSize()) {
-            val showSplash = hasSeenSplash == false || forceReplaySplash
+            val showSplash = !hasSeenSplash || forceReplaySplash
             AnimatedContent(
-                targetState = if (hasSeenSplash == null) "loading_prefs" else if (showSplash) "splash" else "app",
+                targetState = if (showSplash) "splash" else "app",
                 transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(180)) },
                 label = "splash_app_transition"
             ) { mode ->
                 when (mode) {
-                    "loading_prefs" -> {
-                        Box(modifier = Modifier.fillMaxSize())
-                    }
                     "splash" -> {
                         SplashOnboardingScreen(
                             onFinished = {
                                 forceReplaySplash = false
-                                scope.launch {
-                                    OnboardingPreferences.markSplashCompleted(context)
-                                }
+                                hasSeenSplash = true
+                                OnboardingPreferences.markSplashCompleted(context)
                             }
                         )
                     }
@@ -260,7 +274,7 @@ fun PohOrderAdminApp(
             ) { data ->
                 Snackbar(
                     snackbarData = data,
-                    containerColor = Color(0xEE112824),
+                    containerColor = PohSnackbarBg,
                     contentColor = PohTextPrimary,
                     actionColor = PohMint,
                     shape = RoundedCornerShape(16.dp)
@@ -278,7 +292,9 @@ private fun MainScreenContent(
 ) {
     AnimatedContent(
         targetState = Pair(state.currentTab, state.currentMoreScreen),
-        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+        transitionSpec = {
+            (fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 32 }) togetherWith fadeOut(tween(140))
+        },
         label = "screen_transition"
     ) { (tab, moreScreen) ->
         when (tab) {
@@ -408,8 +424,8 @@ private fun FloatingPillBottomNav(
             Brush.linearGradient(
                 listOf(
                     PohMint.copy(alpha = 0.42f),
-                    PohTealAccent.copy(alpha = 0.16f),
-                    Color.White.copy(alpha = 0.08f)
+                    PohTealAccent.copy(alpha = 0.18f),
+                    PohBorderSubtle
                 )
             )
         ),
@@ -427,30 +443,39 @@ private fun FloatingPillBottomNav(
             BottomTab.entries.forEach { tab ->
                 val selected = tab == currentTab
                 val badgeCount = if (tab == BottomTab.VERIFIKASI) verificationBadgeCount else 0
+                val interactionSource = remember { MutableInteractionSource() }
+                val iconTint by animateColorAsState(
+                    targetValue = if (selected) PohMint else PohTextMuted,
+                    animationSpec = tween(180),
+                    label = "nav_tint"
+                )
+                val tabBorderColor by animateColorAsState(
+                    targetValue = if (selected) PohMint.copy(alpha = 0.45f) else Color.Transparent,
+                    animationSpec = tween(180),
+                    label = "nav_border"
+                )
+                val tabFillColor by animateColorAsState(
+                    targetValue = if (selected) PohTealPrimary.copy(alpha = 0.30f) else Color.Transparent,
+                    animationSpec = tween(180),
+                    label = "nav_fill"
+                )
 
                 Box(
                     modifier = Modifier
                         .weight(1f)
+                        .pressScaleFeedback(interactionSource, pressedScale = 0.94f)
                         .height(54.dp)
                         .clip(RoundedCornerShape(22.dp))
-                        .background(
-                            if (selected) {
-                                Brush.verticalGradient(
-                                    listOf(
-                                        PohTealAccent.copy(alpha = 0.34f),
-                                        PohTealPrimary.copy(alpha = 0.20f)
-                                    )
-                                )
-                            } else {
-                                Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
-                            }
-                        )
+                        .background(tabFillColor)
                         .border(
                             width = if (selected) 1.dp else 0.dp,
-                            color = if (selected) PohMint.copy(alpha = 0.45f) else Color.Transparent,
+                            color = tabBorderColor,
                             shape = RoundedCornerShape(22.dp)
                         )
-                        .clickable { onSelectTab(tab) }
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = androidx.compose.material3.ripple(color = PohMint.copy(alpha = 0.2f))
+                        ) { onSelectTab(tab) }
                         .testTag("nav_${tab.name.lowercase()}"),
                     contentAlignment = Alignment.Center
                 ) {
@@ -462,7 +487,7 @@ private fun FloatingPillBottomNav(
                             Icon(
                                 imageVector = bottomTabIcon(tab),
                                 contentDescription = tab.label,
-                                tint = if (selected) PohMint else PohTextMuted,
+                                tint = iconTint,
                                 modifier = Modifier.size(20.dp)
                             )
                             if (badgeCount > 0) {
@@ -491,7 +516,7 @@ private fun FloatingPillBottomNav(
                             fontSize = 10.sp,
                             lineHeight = 11.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) PohMint else PohTextMuted,
+                            color = iconTint,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )

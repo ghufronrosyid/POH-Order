@@ -958,4 +958,41 @@ object PohIcons {
             }
         }
     }
+
+    val Sun: ImageVector by lazy {
+        strokeIcon("Sun") {
+            strokePath {
+                moveTo(12f, 8f)
+                arcTo(4f, 4f, 0f, true, false, 12f, 16f)
+                arcTo(4f, 4f, 0f, true, false, 12f, 8f)
+                moveTo(12f, 2.5f)
+                verticalLineTo(4.5f)
+                moveTo(12f, 19.5f)
+                verticalLineTo(21.5f)
+                moveTo(4.93f, 4.93f)
+                lineTo(6.34f, 6.34f)
+                moveTo(17.66f, 17.66f)
+                lineTo(19.07f, 19.07f)
+                moveTo(2.5f, 12f)
+                horizontalLineTo(4.5f)
+                moveTo(19.5f, 12f)
+                horizontalLineTo(21.5f)
+                moveTo(4.93f, 19.07f)
+                lineTo(6.34f, 17.66f)
+                moveTo(17.66f, 6.34f)
+                lineTo(19.07f, 4.93f)
+            }
+        }
+    }
+
+    val Moon: ImageVector by lazy {
+        strokeIcon("Moon") {
+            strokePath {
+                moveTo(20.5f, 14.2f)
+                arcTo(8.5f, 8.5f, 0f, true, true, 9.8f, 3.5f)
+                arcTo(6.8f, 6.8f, 0f, false, false, 20.5f, 14.2f)
+                close()
+            }
+        }
+    }
 }

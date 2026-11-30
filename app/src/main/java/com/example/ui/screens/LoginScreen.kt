@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,8 +19,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -54,10 +61,13 @@ import com.example.ui.theme.GlassTextField
 import com.example.ui.theme.PohBorderGlass
 import com.example.ui.theme.PohDanger
 import com.example.ui.theme.PohDangerBg
+import com.example.ui.theme.PohInputBgFocused
+import com.example.ui.theme.PohInputBgUnfocused
 import com.example.ui.theme.PohMint
 import com.example.ui.theme.PohTextMuted
 import com.example.ui.theme.PohTextPrimary
 import com.example.ui.theme.PohTextSecondary
+import com.example.ui.theme.ThemeModeToggleButton
 
 /**
  * Login screen for POH Order Admin (single account = single store, no store picker).
@@ -76,11 +86,17 @@ fun LoginScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
             .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        contentAlignment = Alignment.Center
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+            contentAlignment = Alignment.Center
+        ) {
         GlassCard(
             highlightBorder = true,
             contentPadding = PaddingValues(24.dp),
@@ -119,7 +135,11 @@ fun LoginScreen(
                     )
                 }
 
-                if (!errorMessage.isNullOrBlank()) {
+                AnimatedVisibility(
+                    visible = !errorMessage.isNullOrBlank(),
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -137,7 +157,7 @@ fun LoginScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = errorMessage,
+                            text = errorMessage.orEmpty(),
                             style = MaterialTheme.typography.bodySmall,
                             color = PohDanger
                         )
@@ -173,7 +193,7 @@ fun LoginScreen(
                     trailingIcon = {
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(44.dp)
                                 .clip(CircleShape)
                                 .clickable { passwordVisible = !passwordVisible },
                             contentAlignment = Alignment.Center
@@ -201,8 +221,8 @@ fun LoginScreen(
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = PohMint,
                         unfocusedBorderColor = PohBorderGlass,
-                        focusedContainerColor = Color(0x990D1A17),
-                        unfocusedContainerColor = Color(0x780D1A17),
+                        focusedContainerColor = PohInputBgFocused,
+                        unfocusedContainerColor = PohInputBgUnfocused,
                         focusedLabelColor = PohMint,
                         unfocusedLabelColor = PohTextSecondary,
                         focusedTextColor = PohTextPrimary,
@@ -272,5 +292,14 @@ fun LoginScreen(
                 }
             }
         }
+        }
+        ThemeModeToggleButton(
+            buttonSize = 42.dp,
+            iconSize = 18.dp,
+            tag = "theme_toggle_login_button",
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 12.dp, end = 16.dp)
+        )
     }
 }

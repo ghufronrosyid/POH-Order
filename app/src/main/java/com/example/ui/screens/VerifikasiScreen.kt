@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,15 +18,19 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -44,6 +51,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -59,11 +68,14 @@ import com.example.ui.theme.GlassCard
 import com.example.ui.theme.GlassEmptyState
 import com.example.ui.theme.GlassInnerBox
 import com.example.ui.theme.GlassOutlinedButton
+import com.example.ui.theme.GlassOverlayLoadingBar
 import com.example.ui.theme.GlassPrimaryButton
+import com.example.ui.theme.GlassPullToRefresh
 import com.example.ui.theme.GlassSegmentedControl
 import com.example.ui.theme.GlassTextField
 import com.example.ui.theme.MonoMetricSmall
 import com.example.ui.theme.PohBorderGlass
+import com.example.ui.theme.PohBottomNavClearance
 import com.example.ui.theme.PohCharcoalBg
 import com.example.ui.theme.PohDanger
 import com.example.ui.theme.PohDangerBg
@@ -81,6 +93,7 @@ import com.example.ui.theme.PohTextSecondary
 import com.example.ui.theme.PohWarning
 import com.example.ui.theme.PohWarningBg
 import com.example.ui.theme.StatusPill
+import com.example.ui.theme.ThemeModeToggleButton
 import com.example.ui.theme.formatRupiah
 import com.example.viewmodel.PohAdminUiState
 
@@ -107,23 +120,17 @@ fun VerifikasiScreen(
     val verifiedCount = state.orderCounts[OrderStatus.DIVERIFIKASI.apiValue] ?: 0
     val cancelledCount = state.orderCounts[OrderStatus.DIBATALKAN.apiValue] ?: 0
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 120.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+    GlassPullToRefresh(
+        isRefreshing = state.isVerificationsLoading,
+        onRefresh = onRefresh
     ) {
-        if (state.isVerificationsLoading) {
-            item {
-                LinearProgressIndicator(
-                    color = PohMint,
-                    trackColor = PohGlassFill,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(50))
-                )
-            }
-        }
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = PohBottomNavClearance),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
 
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -144,19 +151,11 @@ fun VerifikasiScreen(
                             color = PohTextSecondary
                         )
                     }
-                    Surface(
-                        onClick = onRefresh,
-                        shape = CircleShape,
-                        color = PohGlassFill,
-                        border = BorderStroke(1.dp, PohBorderGlass),
-                        modifier = Modifier
-                            .size(44.dp)
-                            .testTag("refresh_verifications_button")
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(PohIcons.Refresh, contentDescription = "Muat ulang verifikasi", tint = PohMint, modifier = Modifier.size(19.dp))
-                        }
-                    }
+                    ThemeModeToggleButton(
+                        buttonSize = 44.dp,
+                        iconSize = 19.dp,
+                        tag = "theme_toggle_verifications_button"
+                    )
                 }
 
                 GlassSegmentedControl(
@@ -195,6 +194,11 @@ fun VerifikasiScreen(
             }
         }
     }
+        GlassOverlayLoadingBar(
+            visible = state.isMutating,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+    }
 
     zoomOrder?.let { target ->
         val fullUrl = resolvePohImageUrl(target.paymentProofUrl)
@@ -216,7 +220,10 @@ fun VerifikasiScreen(
             textContentColor = PohTextSecondary,
             title = { Text("Tolak Bukti ${target.code}?") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Text(
                         text = "Pesanan akan dibatalkan dan stok produk akan dikembalikan otomatis.",
                         style = MaterialTheme.typography.bodySmall,
@@ -283,14 +290,18 @@ private fun VerificationOrderCard(
                     text = order.code,
                     style = MonoMetricSmall,
                     color = PohMint,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
                 )
                 Text(
                     text = "${order.customerName} • ${formatIsoToWib(order.createdAt, includeDate = false)}",
                     style = MaterialTheme.typography.titleSmall,
-                    color = PohTextPrimary
+                    color = PohTextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
+            Spacer(modifier = Modifier.width(8.dp))
 
             when (aiFlag) {
                 AiFlag.HIJAU -> StatusPill(
@@ -513,10 +524,19 @@ private fun VerificationOrderCard(
 private fun AiFieldRow(label: String, value: String) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Top
     ) {
         Text(text = label, style = MaterialTheme.typography.bodySmall, color = PohTextMuted)
-        Text(text = value.ifBlank { "-" }, style = MonoMetricSmall, color = PohTextPrimary)
+        Text(
+            text = value.ifBlank { "-" },
+            style = MonoMetricSmall,
+            color = PohTextPrimary,
+            textAlign = TextAlign.End,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 
@@ -529,6 +549,11 @@ fun ZoomableNetworkProofDialog(
 ) {
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
+    val smoothScale by animateFloatAsState(
+        targetValue = scale,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "proof_zoom_scale"
+    )
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -537,7 +562,9 @@ fun ZoomableNetworkProofDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xF2060B0A))
+                .background(Color(0xF5060B0A))
+                .statusBarsPadding()
+                .navigationBarsPadding()
                 .padding(16.dp)
         ) {
             Box(
@@ -573,8 +600,8 @@ fun ZoomableNetworkProofDialog(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(18.dp))
                         .graphicsLayer(
-                            scaleX = scale,
-                            scaleY = scale,
+                            scaleX = smoothScale,
+                            scaleY = smoothScale,
                             translationX = offset.x,
                             translationY = offset.y
                         )
@@ -585,21 +612,34 @@ fun ZoomableNetworkProofDialog(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .padding(top = 12.dp),
+                    .padding(top = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(
                     modifier = Modifier
+                        .weight(1f, fill = false)
                         .clip(RoundedCornerShape(14.dp))
                         .background(PohGlassFill)
                         .border(1.dp, PohBorderGlass, RoundedCornerShape(14.dp))
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
-                    Text(title, style = MaterialTheme.typography.titleSmall, color = PohTextPrimary)
-                    Text(subtitle, style = MonoMetricSmall, color = PohMint)
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = PohTextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MonoMetricSmall,
+                        color = PohMint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
-
+                Spacer(modifier = Modifier.width(10.dp))
                 Surface(
                     onClick = onDismiss,
                     shape = CircleShape,
@@ -618,7 +658,7 @@ fun ZoomableNetworkProofDialog(
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 24.dp)
+                    .padding(bottom = 12.dp)
                     .clip(RoundedCornerShape(50))
                     .background(PohGlassFill)
                     .border(1.dp, PohBorderGlass, RoundedCornerShape(50))
