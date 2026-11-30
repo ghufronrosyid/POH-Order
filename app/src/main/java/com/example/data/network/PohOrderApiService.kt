@@ -1,9 +1,15 @@
 package com.example.data.network
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
 import coil.ImageLoader
+import com.example.BuildConfig
+import java.io.ByteArrayOutputStream
+import kotlin.math.max
+import kotlin.math.roundToInt
 import com.example.data.model.BillingResponse
 import com.example.data.model.CategoriesListResponse
 import com.example.data.model.CategoryNameRequest
@@ -269,7 +275,7 @@ object PohNetworkProvider {
         cookieJar = PersistentCookieJar(appContext)
 
         val logging = HttpLoggingInterceptor().apply {
-            level = HttpLoggingInterceptor.Level.BASIC
+            level = if (BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BASIC else HttpLoggingInterceptor.Level.NONE
             redactHeader("Cookie")
             redactHeader("Set-Cookie")
         }
@@ -316,6 +322,7 @@ object PohNetworkProvider {
 
     /**
      * Reads a picked Content URI into a validated multipart image part (<= 5 MB, JPG/PNG/WebP/GIF).
+     * Automatically downsamples and compresses oversized non-GIF camera photos so uploads succeed reliably.
      */
     fun buildImagePart(
         context: Context,
@@ -324,19 +331,16 @@ object PohNetworkProvider {
     ): Result<MultipartBody.Part> {
         return runCatching {
             val resolver = context.contentResolver
-            val mimeType = resolver.getType(uri) ?: "image/jpeg"
+            val originalMime = (resolver.getType(uri) ?: "image/jpeg").lowercase()
             val allowedMimes = setOf("image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif")
-            require(mimeType.lowercase() in allowedMimes) {
+            require(originalMime in allowedMimes) {
                 "Format gambar harus JPG, PNG, WebP, atau GIF"
             }
 
-            val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
+            val rawBytes = resolver.openInputStream(uri)?.use { it.readBytes() }
                 ?: throw IllegalArgumentException("Gagal membaca file gambar")
 
-            require(bytes.isNotEmpty()) { "File gambar kosong" }
-            require(bytes.size <= MAX_IMAGE_BYTES) {
-                "Ukuran gambar melebihi batas 5 MB"
-            }
+            require(rawBytes.isNotEmpty()) { "File gambar kosong" }
 
             var fileName = "upload_${System.currentTimeMillis()}.jpg"
             resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
@@ -349,9 +353,77 @@ object PohNetworkProvider {
                 }
             }
 
-            val requestBody = bytes.toRequestBody(mimeType.toMediaType())
+            var finalBytes = rawBytes
+            var finalMime = originalMime
+
+            // Auto-compress oversized non-GIF images (> 1.8 MB or > 5 MB)
+            val compressThreshold = 1_800_000
+            if (originalMime != "image/gif" && rawBytes.size > compressThreshold) {
+                val compressed = compressImageBytes(rawBytes, targetMaxBytes = 4_500_000)
+                if (compressed != null && compressed.size < rawBytes.size) {
+                    finalBytes = compressed
+                    finalMime = "image/jpeg"
+                    val baseName = fileName.substringBeforeLast('.', fileName)
+                    fileName = "${baseName}.jpg"
+                }
+            }
+
+            require(finalBytes.size <= MAX_IMAGE_BYTES) {
+                "Ukuran gambar masih melebihi batas 5 MB setelah dikompresi"
+            }
+
+            val requestBody = finalBytes.toRequestBody(finalMime.toMediaType())
             MultipartBody.Part.createFormData(fieldName, fileName, requestBody)
         }
+    }
+
+    private fun compressImageBytes(rawBytes: ByteArray, targetMaxBytes: Int): ByteArray? {
+        return runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds)
+            val srcW = bounds.outWidth
+            val srcH = bounds.outHeight
+            if (srcW <= 0 || srcH <= 0) return null
+
+            val maxDim = 1600
+            var sampleSize = 1
+            while ((srcW / sampleSize) > maxDim * 2 || (srcH / sampleSize) > maxDim * 2) {
+                sampleSize *= 2
+            }
+
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOpts)
+                ?: return null
+
+            val longest = max(decoded.width, decoded.height)
+            val scaled = if (longest > maxDim) {
+                val ratio = maxDim.toFloat() / longest.toFloat()
+                val dstW = (decoded.width * ratio).roundToInt().coerceAtLeast(1)
+                val dstH = (decoded.height * ratio).roundToInt().coerceAtLeast(1)
+                Bitmap.createScaledBitmap(decoded, dstW, dstH, true).also {
+                    if (it !== decoded) decoded.recycle()
+                }
+            } else {
+                decoded
+            }
+
+            try {
+                val qualities = intArrayOf(86, 76, 66, 56, 46)
+                var bestBytes: ByteArray? = null
+                for (q in qualities) {
+                    val out = ByteArrayOutputStream()
+                    scaled.compress(Bitmap.CompressFormat.JPEG, q, out)
+                    val candidate = out.toByteArray()
+                    bestBytes = candidate
+                    if (candidate.size <= targetMaxBytes) {
+                        return candidate
+                    }
+                }
+                bestBytes
+            } finally {
+                scaled.recycle()
+            }
+        }.getOrNull()
     }
 
     /**

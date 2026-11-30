@@ -1,11 +1,19 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationManager
 import android.net.Uri
+import android.os.Build
+import android.os.CancellationSignal
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -98,7 +106,10 @@ import com.example.ui.theme.StatusPill
 import com.example.ui.theme.SubScreenTopBar
 import com.example.ui.theme.ThemeModeToggleButton
 import com.example.ui.theme.formatRupiah
+import com.example.util.CoordinateParser
+import com.example.util.OrderAlertNotifier
 import com.example.viewmodel.PohAdminUiState
+import java.util.Locale
 
 // ============================================================================
 // SCREEN 10: PENGATURAN (GET/PATCH admin/pengaturan + POST admin/telegram-test)
@@ -108,16 +119,23 @@ fun PengaturanScreen(
     state: PohAdminUiState,
     onBack: () -> Unit,
     onSaveSettings: (Boolean, String, String, Double?, Double?, Double?, String) -> Unit,
-    onTestTelegram: (String) -> Unit
+    onTestTelegram: (String) -> Unit,
+    onShowMessage: (String) -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
 
+    val context = LocalContext.current
     val p = state.tenantProfile
     var isClosed by remember(p) { mutableStateOf(p.manuallyClosed) }
     var openTime by remember(p) { mutableStateOf(p.openTime.orEmpty()) }
     var closeTime by remember(p) { mutableStateOf(p.closeTime.orEmpty()) }
     var lat by remember(p) { mutableStateOf(p.storeLat) }
     var lng by remember(p) { mutableStateOf(p.storeLng) }
+    var latInput by remember(p) { mutableStateOf(p.storeLat?.let { String.format(Locale.US, "%.6f", it) }.orEmpty()) }
+    var lngInput by remember(p) { mutableStateOf(p.storeLng?.let { String.format(Locale.US, "%.6f", it) }.orEmpty()) }
+    var mapsLinkInput by remember { mutableStateOf("") }
+    var isFetchingGps by remember { mutableStateOf(false) }
+
     var radiusText by remember(p) {
         mutableStateOf(
             p.deliveryRadiusKm?.let {
@@ -126,6 +144,55 @@ fun PengaturanScreen(
         )
     }
     var telegramChatId by remember(p) { mutableStateOf(p.telegramChatId.orEmpty()) }
+
+    var orderSoundEnabled by remember { mutableStateOf(OrderAlertNotifier.isSoundEnabled(context)) }
+    var hasNotifPermission by remember { mutableStateOf(OrderAlertNotifier.hasNotificationPermission(context)) }
+
+    val applyCoordinates: (Double, Double) -> Unit = { newLat, newLng ->
+        lat = newLat
+        lng = newLng
+        latInput = String.format(Locale.US, "%.6f", newLat)
+        lngInput = String.format(Locale.US, "%.6f", newLng)
+    }
+
+    val requestCurrentGps: () -> Unit = {
+        isFetchingGps = true
+        fetchDeviceLocation(
+            context = context,
+            onResult = { newLat, newLng ->
+                isFetchingGps = false
+                applyCoordinates(newLat, newLng)
+                onShowMessage("Lokasi GPS toko berhasil diperbarui")
+            },
+            onFailure = { msg ->
+                isFetchingGps = false
+                onShowMessage(msg)
+            }
+        )
+    }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (granted) {
+            requestCurrentGps()
+        } else {
+            onShowMessage("Izin lokasi ditolak. Anda tetap bisa tempel link Google Maps atau isi koordinat manual.")
+        }
+    }
+
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasNotifPermission = granted
+        if (granted) {
+            onShowMessage("Notifikasi pesanan baru diaktifkan")
+        } else {
+            onShowMessage("Izin notifikasi ditolak; suara dalam aplikasi tetap dapat digunakan.")
+        }
+    }
 
     val parsedRadius: Double? = radiusText.trim().takeIf { it.isNotEmpty() }?.toDoubleOrNull()
     val displayLat = lat ?: -6.2088
@@ -291,27 +358,127 @@ fun PengaturanScreen(
                     radiusKm = parsedRadius,
                     interactive = true,
                     onLocationPicked = { newLat, newLng ->
-                        lat = newLat
-                        lng = newLng
+                        applyCoordinates(newLat, newLng)
                     }
                 )
-                AnimatedVisibility(
-                    visible = lat != null && lng != null,
-                    enter = fadeIn(tween(180)) + expandVertically(),
-                    exit = fadeOut(tween(140)) + shrinkVertically()
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column {
-                        Spacer(modifier = Modifier.height(8.dp))
+                    GlassOutlinedButton(
+                        text = if (isFetchingGps) "Mengambil GPS..." else "Gunakan GPS Saat Ini",
+                        icon = PohIcons.Navigation,
+                        tint = PohMint,
+                        enabled = !isFetchingGps,
+                        modifier = Modifier.weight(1f),
+                        tag = "use_current_gps_button",
+                        onClick = {
+                            val hasFine = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.ACCESS_FINE_LOCATION
+                            ) == PackageManager.PERMISSION_GRANTED
+                            val hasCoarse = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (hasFine || hasCoarse) {
+                                requestCurrentGps()
+                            } else {
+                                locationPermissionLauncher.launch(
+                                    arrayOf(
+                                        Manifest.permission.ACCESS_FINE_LOCATION,
+                                        Manifest.permission.ACCESS_COARSE_LOCATION
+                                    )
+                                )
+                            }
+                        }
+                    )
+                    if (lat != null && lng != null) {
                         GlassOutlinedButton(
-                            text = "Hapus Pin Lokasi",
+                            text = "Hapus",
                             icon = PohIcons.X,
                             tint = PohTextSecondary,
+                            tag = "clear_location_pin_button",
                             onClick = {
                                 lat = null
                                 lng = null
+                                latInput = ""
+                                lngInput = ""
                             }
                         )
                     }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    GlassTextField(
+                        value = mapsLinkInput,
+                        onValueChange = { mapsLinkInput = it },
+                        label = "Tempel Link Google Maps / Koordinat",
+                        placeholder = "Contoh: -6.2088, 106.8456",
+                        leadingIcon = PohIcons.MapPin,
+                        modifier = Modifier.weight(1f),
+                        tag = "maps_link_input"
+                    )
+                    GlassOutlinedButton(
+                        text = "Pakai",
+                        tint = PohTealAccent,
+                        enabled = mapsLinkInput.isNotBlank(),
+                        tag = "apply_maps_link_button",
+                        onClick = {
+                            val parsed = CoordinateParser.parse(mapsLinkInput)
+                            if (parsed != null) {
+                                applyCoordinates(parsed.first, parsed.second)
+                                mapsLinkInput = ""
+                                onShowMessage("Koordinat lokasi berhasil diterapkan")
+                            } else {
+                                onShowMessage("Format koordinat / link Google Maps tidak dikenali")
+                            }
+                        }
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassTextField(
+                        value = latInput,
+                        onValueChange = { input ->
+                            val clean = input.filter { it.isDigit() || it == '.' || it == '-' }
+                            latInput = clean
+                            val parsedLat = clean.toDoubleOrNull()
+                            val parsedLng = lngInput.toDoubleOrNull()
+                            if (CoordinateParser.isValid(parsedLat, parsedLng)) {
+                                lat = parsedLat
+                                lng = parsedLng
+                            }
+                        },
+                        label = "Latitude",
+                        placeholder = "-6.208800",
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.weight(1f),
+                        tag = "store_lat_input"
+                    )
+                    GlassTextField(
+                        value = lngInput,
+                        onValueChange = { input ->
+                            val clean = input.filter { it.isDigit() || it == '.' || it == '-' }
+                            lngInput = clean
+                            val parsedLat = latInput.toDoubleOrNull()
+                            val parsedLng = clean.toDoubleOrNull()
+                            if (CoordinateParser.isValid(parsedLat, parsedLng)) {
+                                lat = parsedLat
+                                lng = parsedLng
+                            }
+                        },
+                        label = "Longitude",
+                        placeholder = "106.845600",
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.weight(1f),
+                        tag = "store_lng_input"
+                    )
                 }
                 Spacer(modifier = Modifier.height(12.dp))
                 GlassTextField(
@@ -406,6 +573,58 @@ fun PengaturanScreen(
             }
         }
 
+        // 5. Notifikasi & Suara Pesanan Baru (Perangkat Ini)
+        item {
+            GlassCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        GlassIconBadge(icon = PohIcons.Bell, tint = PohMint)
+                        Column {
+                            Text("Suara & Notifikasi Pesanan Baru", style = MaterialTheme.typography.titleMedium, color = PohTextPrimary)
+                            Text(
+                                text = "Sinkronisasi otomatis tiap 45 detik saat aplikasi aktif",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = PohTextSecondary
+                            )
+                        }
+                    }
+                    GlassSwitch(
+                        checked = orderSoundEnabled,
+                        onCheckedChange = { enabled ->
+                            orderSoundEnabled = enabled
+                            OrderAlertNotifier.setSoundEnabled(context, enabled)
+                            onShowMessage(
+                                if (enabled) "Suara notifikasi pesanan diaktifkan" else "Suara notifikasi dimatikan"
+                            )
+                        },
+                        tag = "order_sound_alert_toggle"
+                    )
+                }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPermission) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    GlassOutlinedButton(
+                        text = "Izinkan Notifikasi Status Bar",
+                        icon = PohIcons.Bell,
+                        tint = PohMint,
+                        modifier = Modifier.fillMaxWidth(),
+                        tag = "request_notif_permission_button",
+                        onClick = {
+                            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    )
+                }
+            }
+        }
+
         // Save All Settings
         item {
             GlassPrimaryButton(
@@ -432,6 +651,73 @@ fun PengaturanScreen(
             visible = state.isProfileLoading || state.isMutating,
             modifier = Modifier.align(Alignment.TopCenter)
         )
+    }
+}
+
+@SuppressLint("MissingPermission")
+private fun fetchDeviceLocation(
+    context: Context,
+    onResult: (Double, Double) -> Unit,
+    onFailure: (String) -> Unit
+) {
+    val hasFine = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.ACCESS_FINE_LOCATION
+    ) == PackageManager.PERMISSION_GRANTED
+    val hasCoarse = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.ACCESS_COARSE_LOCATION
+    ) == PackageManager.PERMISSION_GRANTED
+    if (!hasFine && !hasCoarse) {
+        onFailure("Izin lokasi belum diberikan")
+        return
+    }
+
+    val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+    if (lm == null) {
+        onFailure("Layanan lokasi tidak tersedia di perangkat ini")
+        return
+    }
+
+    val provider = when {
+        lm.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
+        lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
+        else -> null
+    }
+
+    val bestLastKnown: Location? = listOf(
+        LocationManager.GPS_PROVIDER,
+        LocationManager.NETWORK_PROVIDER,
+        LocationManager.PASSIVE_PROVIDER
+    ).mapNotNull { p ->
+        runCatching { lm.getLastKnownLocation(p) }.getOrNull()
+    }.maxByOrNull { it.time }
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && provider != null) {
+        runCatching {
+            lm.getCurrentLocation(
+                provider,
+                CancellationSignal(),
+                context.mainExecutor
+            ) { location ->
+                val resolved = location ?: bestLastKnown
+                if (resolved != null) {
+                    onResult(resolved.latitude, resolved.longitude)
+                } else {
+                    onFailure("Lokasi GPS belum ditemukan. Pastikan GPS aktif atau tempel link Google Maps.")
+                }
+            }
+        }.onFailure {
+            if (bestLastKnown != null) {
+                onResult(bestLastKnown.latitude, bestLastKnown.longitude)
+            } else {
+                onFailure("Gagal membaca GPS. Silakan tempel link Google Maps.")
+            }
+        }
+    } else if (bestLastKnown != null) {
+        onResult(bestLastKnown.latitude, bestLastKnown.longitude)
+    } else {
+        onFailure("Aktifkan GPS perangkat atau tempel link Google Maps untuk menentukan titik toko.")
     }
 }
 

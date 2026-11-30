@@ -73,6 +73,7 @@ import com.example.ui.theme.GlassCard
 import com.example.ui.theme.GlassEmptyState
 import com.example.ui.theme.GlassIconBadge
 import com.example.ui.theme.GlassInnerBox
+import com.example.ui.theme.GlassOutlinedButton
 import com.example.ui.theme.GlassOverlayLoadingBar
 import com.example.ui.theme.GlassPrimaryButton
 import com.example.ui.theme.GlassPullToRefresh
@@ -97,9 +98,11 @@ import com.example.ui.theme.PohTextMuted
 import com.example.ui.theme.PohTextPrimary
 import com.example.ui.theme.PohTextSecondary
 import com.example.ui.theme.StatusPill
+import com.example.data.model.TenantProfile
 import com.example.ui.theme.SubScreenTopBar
 import com.example.ui.theme.ThemeModeToggleButton
 import com.example.ui.theme.formatRupiah
+import com.example.util.PohPrintHelper
 import com.example.viewmodel.PohAdminUiState
 import java.util.Locale
 
@@ -131,6 +134,7 @@ fun PesananScreen(
         if (activeOrder != null) {
             OrderDetailView(
                 order = activeOrder,
+                storeProfile = state.tenantProfile,
                 isMutating = state.isMutating,
                 onBack = onCloseOrder,
                 onUpdateStatus = { newStatus, reason -> onUpdateStatus(activeOrder.id, newStatus, reason) },
@@ -426,6 +430,7 @@ private fun OrderListCard(
 @Composable
 private fun OrderDetailView(
     order: Order,
+    storeProfile: TenantProfile,
     isMutating: Boolean,
     onBack: () -> Unit,
     onUpdateStatus: (OrderStatus, String?) -> Unit,
@@ -693,6 +698,47 @@ private fun OrderDetailView(
                 ) {
                     Text("Total Subtotal", style = MaterialTheme.typography.titleMedium, color = PohTextPrimary)
                     Text(formatRupiah(order.subtotal.toLong()), style = MonoMetricLarge, color = PohMint)
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    GlassPrimaryButton(
+                        text = "Cetak Struk",
+                        icon = PohIcons.Printer,
+                        modifier = Modifier.weight(1f),
+                        tag = "print_receipt_button",
+                        onClick = {
+                            PohPrintHelper.printOrderReceipt(
+                                context = context,
+                                storeProfile = storeProfile,
+                                order = order,
+                                onError = onShowMessage
+                            )
+                        }
+                    )
+                    GlassOutlinedButton(
+                        text = "Bagikan",
+                        icon = PohIcons.Send,
+                        tint = PohMint,
+                        modifier = Modifier.weight(1f),
+                        tag = "share_receipt_button",
+                        onClick = {
+                            val receiptText = PohPrintHelper.buildOrderReceiptText(storeProfile, order)
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                setType("text/plain")
+                                putExtra(Intent.EXTRA_SUBJECT, "Struk Pesanan ${order.code}")
+                                putExtra(Intent.EXTRA_TEXT, receiptText)
+                            }
+                            runCatching {
+                                context.startActivity(Intent.createChooser(sendIntent, "Bagikan Struk Pesanan"))
+                            }.onFailure {
+                                onShowMessage("Gagal membuka menu bagikan")
+                            }
+                        }
+                    )
                 }
             }
         }

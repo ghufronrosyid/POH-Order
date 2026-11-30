@@ -109,14 +109,17 @@ fun LoginScreen(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(78.dp)
+                        .size(82.dp)
                         .clip(CircleShape)
-                        .border(2.dp, PohMint.copy(alpha = 0.7f), CircleShape)
+                        .background(Color.White)
+                        .border(2.dp, PohMint.copy(alpha = 0.75f), CircleShape)
+                        .padding(10.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     Image(
-                        painter = painterResource(id = R.drawable.img_store_logo_1795803245473),
+                        painter = painterResource(id = R.drawable.ic_launcher_foreground_asset),
                         contentDescription = "Logo POH Order",
-                        contentScale = ContentScale.Crop,
+                        contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxSize()
                     )
                 }

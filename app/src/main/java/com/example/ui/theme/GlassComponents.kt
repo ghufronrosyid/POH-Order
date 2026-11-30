@@ -651,14 +651,16 @@ fun GlassOutlinedButton(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     tint: Color = PohMint,
+    enabled: Boolean = true,
     tag: String = ""
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     OutlinedButton(
         onClick = onClick,
+        enabled = enabled,
         interactionSource = interactionSource,
         shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, tint.copy(alpha = 0.45f)),
+        border = BorderStroke(1.dp, tint.copy(alpha = if (enabled) 0.45f else 0.20f)),
         colors = ButtonDefaults.outlinedButtonColors(
             containerColor = tint.copy(alpha = 0.08f),
             contentColor = tint

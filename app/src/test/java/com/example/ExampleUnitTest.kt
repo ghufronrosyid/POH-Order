@@ -1,5 +1,12 @@
 package com.example
 
+import com.example.data.model.BillingResponse
+import com.example.data.model.DashboardStatsResponse
+import com.example.data.model.LoginRequest
+import com.example.data.model.LoginResponse
+import com.example.data.model.OrdersListResponse
+import com.example.data.model.PaymentSettings
+import com.example.data.model.TenantProfile
 import com.example.ui.icons.PohIcons
 import com.example.ui.theme.PohBorderGlass
 import com.example.ui.theme.PohBorderSubtle
@@ -21,9 +28,17 @@ import com.example.ui.theme.PohSwitchOffTrack
 import com.example.ui.theme.PohTextPrimary
 import com.example.ui.theme.PohTextSecondary
 import com.example.ui.theme.PohThemeState
+import com.example.data.model.Order
+import com.example.data.model.OrderItem
+import com.example.util.CoordinateParser
+import com.example.util.PohPrintHelper
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExampleUnitTest {
@@ -68,7 +83,6 @@ class ExampleUnitTest {
         assertNotNull(PohDanger)
         assertNotNull(PohOnAccent)
 
-        // Restore default dark mode
         PohThemeState.setDarkModeForTest(true)
     }
 
@@ -78,5 +92,77 @@ class ExampleUnitTest {
         assertNotNull(PohIcons.Moon)
         assertNotNull(PohIcons.Home)
         assertNotNull(PohIcons.Bell)
+    }
+
+    @Test
+    fun moshiReflectionAdapters_serializeAndDeserializeModels() {
+        val moshi = Moshi.Builder()
+            .add(KotlinJsonAdapterFactory())
+            .build()
+
+        val loginJson = moshi.adapter(LoginRequest::class.java)
+            .toJson(LoginRequest("admin@toko.id", "secret123"))
+        assertEquals("""{"email":"admin@toko.id","password":"secret123"}""", loginJson)
+
+        val loginResp = moshi.adapter(LoginResponse::class.java)
+            .fromJson("""{"ok":true,"role":"TENANT_ADMIN","redirect":"/admin"}""")
+        assertEquals("TENANT_ADMIN", loginResp?.role)
+
+        assertNotNull(moshi.adapter(DashboardStatsResponse::class.java))
+        assertNotNull(moshi.adapter(OrdersListResponse::class.java))
+        assertNotNull(moshi.adapter(TenantProfile::class.java))
+        assertNotNull(moshi.adapter(PaymentSettings::class.java))
+        assertNotNull(moshi.adapter(BillingResponse::class.java))
+    }
+
+    @Test
+    fun coordinateParser_extractsMapsUrlsAndRawPairs() {
+        val raw = CoordinateParser.parse("-6.2088, 106.8456")
+        assertNotNull(raw)
+        assertEquals(-6.2088, raw!!.first, 0.0001)
+        assertEquals(106.8456, raw.second, 0.0001)
+
+        val mapsAt = CoordinateParser.parse("https://www.google.com/maps/place/Toko/@-7.795580,110.369490,17z")
+        assertNotNull(mapsAt)
+        assertEquals(-7.795580, mapsAt!!.first, 0.0001)
+        assertEquals(110.369490, mapsAt.second, 0.0001)
+
+        val mapsQuery = CoordinateParser.parse("https://maps.google.com/?q=-6.9175,107.6191")
+        assertNotNull(mapsQuery)
+        assertEquals(-6.9175, mapsQuery!!.first, 0.0001)
+        assertEquals(107.6191, mapsQuery.second, 0.0001)
+
+        val mapsEmbed = CoordinateParser.parse("https://www.google.com/maps/place/x/data=!3d-8.6500!4d115.2167")
+        assertNotNull(mapsEmbed)
+        assertEquals(-8.6500, mapsEmbed!!.first, 0.0001)
+        assertEquals(115.2167, mapsEmbed.second, 0.0001)
+
+        assertNull(CoordinateParser.parse("95.0, 200.0"))
+        assertNull(CoordinateParser.parse("bukan koordinat"))
+    }
+
+    @Test
+    fun printHelper_escapesHtmlAndFormatsReceipt() {
+        assertEquals("&lt;script&gt;&amp;&quot;&#39;", PohPrintHelper.escapeHtml("<script>&\"'"))
+
+        val profile = TenantProfile(name = "Kedai Kopi Poh", phone = "628123456789", address = "Jl. Merdeka 10")
+        val order = Order(
+            id = "ord-1",
+            code = "POH-12345678",
+            customerName = "Budi",
+            customerWa = "0812345678",
+            type = "DINE_IN",
+            tableNumber = "4",
+            paymentMethod = "QRIS",
+            subtotal = 50000,
+            status = "DIPROSES",
+            createdAt = "2026-11-30T10:00:00Z",
+            items = listOf(OrderItem(name = "Kopi Susu", qty = 2, price = 25000))
+        )
+        val text = PohPrintHelper.buildOrderReceiptText(profile, order)
+        assertTrue(text.contains("KEDAI KOPI POH"))
+        assertTrue(text.contains("POH-12345678"))
+        assertTrue(text.contains("2x Kopi Susu"))
+        assertTrue(text.contains("Meja     : 4"))
     }
 }

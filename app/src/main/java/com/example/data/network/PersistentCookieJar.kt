@@ -4,17 +4,9 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
-import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
-import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
@@ -25,11 +17,6 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-private val Context.pohCookieDataStore: DataStore<Preferences> by preferencesDataStore(
-    name = "poh_admin_session_store"
-)
-
-@JsonClass(generateAdapter = true)
 internal data class StoredCookieDto(
     val name: String,
     val value: String,
@@ -43,12 +30,16 @@ internal data class StoredCookieDto(
 
 /**
  * Persistent OkHttp CookieJar storing session cookies (including poh_admin_session)
- * encrypted with Android Keystore AES-256-GCM inside Jetpack DataStore.
+ * encrypted with Android Keystore AES-256-GCM inside SharedPreferences using
+ * non-blocking background persistence (.apply()) without any runBlocking calls.
  */
 class PersistentCookieJar(context: Context) : CookieJar {
 
-    private val appContext = context.applicationContext
-    private val keyCookies = stringPreferencesKey("encrypted_cookies_v1")
+    private val prefs = context.applicationContext.getSharedPreferences(
+        "poh_admin_session_prefs_v2",
+        Context.MODE_PRIVATE
+    )
+    private val keyCookies = "encrypted_cookies_v1"
     private val keyAlias = "poh_order_admin_cookie_key_v1"
 
     private val moshi = Moshi.Builder()
@@ -111,18 +102,12 @@ class PersistentCookieJar(context: Context) : CookieJar {
     @Synchronized
     fun clearCookies() {
         cache.clear()
-        runBlocking {
-            appContext.pohCookieDataStore.edit { prefs ->
-                prefs.remove(keyCookies)
-            }
-        }
+        prefs.edit().remove(keyCookies).apply()
     }
 
     private fun loadFromDisk() {
         try {
-            val encrypted = runBlocking {
-                appContext.pohCookieDataStore.data.first()[keyCookies]
-            } ?: return
+            val encrypted = prefs.getString(keyCookies, null) ?: return
             val json = decrypt(encrypted) ?: return
             val dtos = listAdapter.fromJson(json) ?: return
             val now = System.currentTimeMillis()
@@ -159,11 +144,7 @@ class PersistentCookieJar(context: Context) : CookieJar {
             }
             val json = listAdapter.toJson(dtos)
             val encrypted = encrypt(json)
-            runBlocking {
-                appContext.pohCookieDataStore.edit { prefs ->
-                    prefs[keyCookies] = encrypted
-                }
-            }
+            prefs.edit().putString(keyCookies, encrypted).apply()
         } catch (_: Exception) {
         }
     }

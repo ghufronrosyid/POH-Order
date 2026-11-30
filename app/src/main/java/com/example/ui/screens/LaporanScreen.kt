@@ -55,8 +55,10 @@ import com.example.ui.theme.GlassCard
 import com.example.ui.theme.GlassEmptyState
 import com.example.ui.theme.GlassIconBadge
 import com.example.ui.theme.GlassInnerBox
+import com.example.ui.theme.GlassOutlinedButton
 import com.example.ui.theme.GlassPrimaryButton
 import com.example.ui.theme.GlassPullToRefresh
+import com.example.util.PohPrintHelper
 import com.example.ui.theme.MonoMetricLarge
 import com.example.ui.theme.MonoMetricSmall
 import com.example.ui.theme.PohBorderGlass
@@ -460,23 +462,43 @@ fun LaporanScreen(
                 }
             },
             confirmButton = {
-                GlassPrimaryButton(
-                    text = "Cetak / Bagikan",
-                    icon = PohIcons.Printer,
-                    onClick = {
-                        showPrintDialog = false
-                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_SUBJECT, "Laporan Penjualan ${state.displayStoreName}")
-                            putExtra(Intent.EXTRA_TEXT, reportText)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassOutlinedButton(
+                        text = "Bagikan",
+                        icon = PohIcons.Send,
+                        tint = PohMint,
+                        tag = "share_report_text_button",
+                        onClick = {
+                            showPrintDialog = false
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, "Laporan Penjualan ${state.displayStoreName}")
+                                putExtra(Intent.EXTRA_TEXT, reportText)
+                            }
+                            runCatching {
+                                context.startActivity(Intent.createChooser(sendIntent, "Bagikan Laporan"))
+                            }.onFailure {
+                                onShowMessage("Gagal membuka menu bagikan")
+                            }
                         }
-                        runCatching {
-                            context.startActivity(Intent.createChooser(sendIntent, "Cetak atau Bagikan Laporan"))
-                        }.onFailure {
-                            onShowMessage("Ringkasan laporan siap dicetak")
+                    )
+                    GlassPrimaryButton(
+                        text = "Cetak / PDF",
+                        icon = PohIcons.Printer,
+                        tag = "confirm_print_pdf_button",
+                        onClick = {
+                            showPrintDialog = false
+                            PohPrintHelper.printSalesReport(
+                                context = context,
+                                storeName = state.displayStoreName,
+                                periodLabel = state.reportPeriod.label,
+                                periodSubtitle = periodSubtitle,
+                                laporan = laporan,
+                                onError = onShowMessage
+                            )
                         }
-                    }
-                )
+                    )
+                }
             },
             dismissButton = {
                 TextButton(onClick = { showPrintDialog = false }) {

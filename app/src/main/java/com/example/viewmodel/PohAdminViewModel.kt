@@ -27,6 +27,7 @@ import com.example.data.model.TenantProfile
 import com.example.data.network.PohNetworkProvider
 import com.example.data.repository.ApiResult
 import com.example.data.repository.PohOrderRepository
+import com.example.util.OrderAlertNotifier
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -112,7 +113,8 @@ data class PohAdminUiState(
     // Screen 11: Tagihan
     val billing: BillingResponse = BillingResponse(),
 
-    // Feedback
+    // Connectivity & Feedback
+    val isOnline: Boolean = true,
     val snackbarMessage: String? = null
 ) {
     val isStoreOpen: Boolean get() = !tenantProfile.manuallyClosed
@@ -130,6 +132,10 @@ class PohAdminViewModel(
     private val _uiState = MutableStateFlow(PohAdminUiState())
     val uiState: StateFlow<PohAdminUiState> = _uiState.asStateFlow()
 
+    private var lastKnownTodayCount: Int? = null
+    private var lastKnownPendingVerif: Int? = null
+    private var wasOffline: Boolean = false
+
     init {
         observeGlobalUnauthorized()
         checkExistingSession()
@@ -138,12 +144,100 @@ class PohAdminViewModel(
     private fun observeGlobalUnauthorized() {
         viewModelScope.launch {
             PohNetworkProvider.unauthorizedEvents.collect {
+                lastKnownTodayCount = null
+                lastKnownPendingVerif = null
                 _uiState.update {
                     PohAdminUiState(
                         authStatus = AuthStatus.UNAUTHENTICATED,
+                        isOnline = it.isOnline,
                         loginError = "Sesi Anda telah berakhir. Silakan login kembali."
                     )
                 }
+            }
+        }
+    }
+
+    fun onConnectivityChanged(online: Boolean) {
+        val recovered = wasOffline && online
+        wasOffline = !online
+        _uiState.update { it.copy(isOnline = online) }
+        if (recovered && _uiState.value.authStatus == AuthStatus.AUTHENTICATED) {
+            refreshDashboardBundle()
+        }
+    }
+
+    fun pollSilently(context: Context) {
+        val current = _uiState.value
+        if (current.authStatus != AuthStatus.AUTHENTICATED || !current.isOnline) return
+        viewModelScope.launch {
+            val days = current.chartRange.days
+            val statsDef = async { repository.getStats(days) }
+            val notifDef = async { repository.getNotifications() }
+            val ordersDef = async { repository.getOrders(status = current.orderFilter?.apiValue, limit = 100) }
+            val verifDef = if (current.currentTab == BottomTab.VERIFIKASI) {
+                async { repository.getOrders(status = current.verificationTabStatus.apiValue, limit = 100) }
+            } else null
+
+            val statsRes = statsDef.await()
+            val notifRes = notifDef.await()
+            val ordersRes = ordersDef.await()
+            val verifRes = verifDef?.await()
+
+            var alertSnackbar: String? = null
+            if (statsRes is ApiResult.Success) {
+                val prevOrders = lastKnownTodayCount
+                val prevVerif = lastKnownPendingVerif
+                val nextOrders = statsRes.data.todayCount
+                val nextVerif = statsRes.data.pendingVerif
+
+                if (prevOrders != null && prevVerif != null) {
+                    val deltaOrders = (nextOrders - prevOrders).coerceAtLeast(0)
+                    val deltaVerif = (nextVerif - prevVerif).coerceAtLeast(0)
+                    if (deltaOrders > 0 || deltaVerif > 0) {
+                        val title = when {
+                            deltaVerif > 0 -> "Bukti Pembayaran Baru Masuk"
+                            else -> "Pesanan Baru Masuk"
+                        }
+                        val body = buildString {
+                            if (deltaOrders > 0) append("+$deltaOrders pesanan baru hari ini")
+                            if (deltaOrders > 0 && deltaVerif > 0) append(" • ")
+                            if (deltaVerif > 0) append("$nextVerif menunggu verifikasi")
+                        }
+                        OrderAlertNotifier.notifyNewActivity(context, title, body)
+                        alertSnackbar = "$title: $body"
+                    }
+                }
+                lastKnownTodayCount = nextOrders
+                lastKnownPendingVerif = nextVerif
+            }
+
+            _uiState.update { s ->
+                var next = s
+                if (statsRes is ApiResult.Success) {
+                    next = next.copy(stats = statsRes.data)
+                }
+                if (notifRes is ApiResult.Success) {
+                    next = next.copy(
+                        notifications = notifRes.data.notifications,
+                        unreadNotificationsCount = notifRes.data.unread
+                    )
+                }
+                if (ordersRes is ApiResult.Success) {
+                    next = next.copy(
+                        orders = ordersRes.data.orders,
+                        orderCounts = ordersRes.data.counts
+                    )
+                }
+                if (verifRes is ApiResult.Success) {
+                    next = next.copy(
+                        verificationOrders = verifRes.data.orders,
+                        orderCounts = verifRes.data.counts
+                    )
+                }
+                if (alertSnackbar != null) {
+                    next = next.copy(snackbarMessage = alertSnackbar)
+                }
+                next
             }
         }
     }
@@ -229,8 +323,12 @@ class PohAdminViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isMutating = true) }
             repository.logout()
+            lastKnownTodayCount = null
+            lastKnownPendingVerif = null
+            val online = _uiState.value.isOnline
             _uiState.value = PohAdminUiState(
                 authStatus = AuthStatus.UNAUTHENTICATED,
+                isOnline = online,
                 snackbarMessage = "Anda telah keluar dari akun admin"
             )
         }
@@ -341,7 +439,11 @@ class PohAdminViewModel(
             _uiState.update { s ->
                 var next = s.copy(isDashboardLoading = false)
                 when (statsRes) {
-                    is ApiResult.Success -> next = next.copy(stats = statsRes.data)
+                    is ApiResult.Success -> {
+                        lastKnownTodayCount = statsRes.data.todayCount
+                        lastKnownPendingVerif = statsRes.data.pendingVerif
+                        next = next.copy(stats = statsRes.data)
+                    }
                     is ApiResult.Error -> errMsg = statsRes.message
                 }
                 if (profileRes is ApiResult.Success) {

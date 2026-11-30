@@ -4,13 +4,17 @@ import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
@@ -66,11 +70,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.model.BottomTab
 import com.example.data.model.MoreScreen
 import com.example.data.network.PohNetworkProvider
+import com.example.util.NetworkMonitor
+import com.example.util.OrderAlertNotifier
+import kotlinx.coroutines.delay
 import com.example.ui.icons.PohIcons
 import com.example.ui.screens.ChatAiScreen
 import com.example.ui.screens.LainnyaMenuScreen
@@ -112,6 +122,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         PohNetworkProvider.init(applicationContext)
         PohThemeState.init(applicationContext)
+        NetworkMonitor.init(applicationContext)
+        OrderAlertNotifier.ensureChannel(applicationContext)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
@@ -138,12 +150,30 @@ fun PohOrderAdminApp(
     viewModel: PohAdminViewModel = viewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val isOnline by NetworkMonitor.isOnline.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var hasSeenSplash by remember(context) {
         mutableStateOf(OnboardingPreferences.hasSeenSplash(context))
     }
     var forceReplaySplash by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isOnline) {
+        viewModel.onConnectivityChanged(isOnline)
+    }
+
+    // Foreground silent polling every 45s while authenticated and online
+    LaunchedEffect(state.authStatus, state.isOnline, lifecycleOwner) {
+        if (state.authStatus == AuthStatus.AUTHENTICATED && state.isOnline) {
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    delay(45_000L)
+                    viewModel.pollSilently(context)
+                }
+            }
+        }
+    }
 
     LaunchedEffect(state.snackbarMessage) {
         val msg = state.snackbarMessage
@@ -153,9 +183,19 @@ fun PohOrderAdminApp(
         }
     }
 
+    val showSplash = !hasSeenSplash || forceReplaySplash
+    val shouldBackToRingkasan = state.authStatus == AuthStatus.AUTHENTICATED &&
+        !showSplash &&
+        state.currentTab != BottomTab.RINGKASAN &&
+        state.selectedOrderId == null &&
+        state.selectedChatSessionId == null &&
+        (state.currentTab != BottomTab.LAINNYA || state.currentMoreScreen == MoreScreen.MENU)
+    BackHandler(enabled = shouldBackToRingkasan) {
+        viewModel.selectTab(BottomTab.RINGKASAN)
+    }
+
     DarkGlassBackdrop {
         Box(modifier = Modifier.fillMaxSize()) {
-            val showSplash = !hasSeenSplash || forceReplaySplash
             AnimatedContent(
                 targetState = if (showSplash) "splash" else "app",
                 transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(180)) },
@@ -264,13 +304,50 @@ fun PohOrderAdminApp(
                 }
             }
 
+            // Offline Glass Status Banner
+            AnimatedVisibility(
+                visible = !state.isOnline && !showSplash,
+                enter = fadeIn(tween(200)) + expandVertically(),
+                exit = fadeOut(tween(180)) + shrinkVertically(),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = PohDanger.copy(alpha = 0.92f),
+                    shadowElevation = 8.dp,
+                    modifier = Modifier.testTag("offline_status_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = PohIcons.Alert,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Koneksi internet terputus — menunggu jaringan...",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+
             // Global Dark Glass Snackbar
             SnackbarHost(
                 hostState = snackbarHostState,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .padding(horizontal = 16.dp, vertical = if (!state.isOnline && !showSplash) 52.dp else 10.dp)
             ) { data ->
                 Snackbar(
                     snackbarData = data,
@@ -385,7 +462,8 @@ private fun MainScreenContent(
                     state = state,
                     onBack = viewModel::backToMoreMenu,
                     onSaveSettings = viewModel::saveOperationalSettings,
-                    onTestTelegram = viewModel::testSendTelegram
+                    onTestTelegram = viewModel::testSendTelegram,
+                    onShowMessage = viewModel::showMessage
                 )
                 MoreScreen.TAGIHAN -> TagihanScreen(
                     state = state,

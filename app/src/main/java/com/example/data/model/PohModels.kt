@@ -1,7 +1,6 @@
 package com.example.data.model
 
 import com.squareup.moshi.Json
-import com.squareup.moshi.JsonClass
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -172,18 +171,15 @@ enum class ReportPeriod(val apiRange: String, val label: String) {
 // ============================================================================
 // Common API DTOs
 // ============================================================================
-@JsonClass(generateAdapter = true)
 data class ApiErrorResponse(
     val error: String? = null
 )
 
-@JsonClass(generateAdapter = true)
 data class OkResponse(
     val ok: Boolean = false,
     val id: String? = null
 )
 
-@JsonClass(generateAdapter = true)
 data class UploadImageResponse(
     val ok: Boolean = false,
     val url: String? = null
@@ -192,20 +188,17 @@ data class UploadImageResponse(
 // ============================================================================
 // Auth DTOs
 // ============================================================================
-@JsonClass(generateAdapter = true)
 data class LoginRequest(
     val email: String,
     val password: String
 )
 
-@JsonClass(generateAdapter = true)
 data class LoginResponse(
     val ok: Boolean = false,
     val role: String? = null,
     val redirect: String? = null
 )
 
-@JsonClass(generateAdapter = true)
 data class ChangePasswordRequest(
     val currentPassword: String,
     val newPassword: String
@@ -214,7 +207,6 @@ data class ChangePasswordRequest(
 // ============================================================================
 // Dashboard / Stats DTOs (GET admin/stats)
 // ============================================================================
-@JsonClass(generateAdapter = true)
 data class RecentOrderDto(
     val id: String,
     val code: String = "",
@@ -224,21 +216,18 @@ data class RecentOrderDto(
     val createdAt: String = ""
 )
 
-@JsonClass(generateAdapter = true)
 data class DailyOmzetDto(
     val day: String = "",
     val total: Long = 0L,
     val count: Int = 0
 )
 
-@JsonClass(generateAdapter = true)
 data class TopProductStatDto(
     val name: String = "",
     val qty: Int = 0,
     val omzet: Long = 0L
 )
 
-@JsonClass(generateAdapter = true)
 data class DashboardStatsResponse(
     val todayCount: Int = 0,
     val todayOmzet: Long = 0L,
@@ -255,7 +244,6 @@ data class DashboardStatsResponse(
 // ============================================================================
 // Orders & Verification DTOs
 // ============================================================================
-@JsonClass(generateAdapter = true)
 data class ProofResult(
     val nominal: String = "-",
     val tanggal: String = "-",
@@ -264,7 +252,6 @@ data class ProofResult(
     val catatan: String = ""
 )
 
-@JsonClass(generateAdapter = true)
 data class OrderItem(
     val productId: String? = null,
     val name: String = "",
@@ -277,7 +264,6 @@ data class OrderItem(
     val category: String? = null
 )
 
-@JsonClass(generateAdapter = true)
 data class Order(
     val id: String,
     val tenantId: String = "",
@@ -308,13 +294,11 @@ data class Order(
     val typeEnum: OrderType get() = OrderType.fromApi(type)
 }
 
-@JsonClass(generateAdapter = true)
 data class OrdersListResponse(
     val orders: List<Order> = emptyList(),
     val counts: Map<String, Int> = emptyMap()
 )
 
-@JsonClass(generateAdapter = true)
 data class UpdateOrderStatusRequest(
     val status: String,
     val rejectReason: String? = null
@@ -323,7 +307,6 @@ data class UpdateOrderStatusRequest(
 // ============================================================================
 // Products & Categories DTOs
 // ============================================================================
-@JsonClass(generateAdapter = true)
 data class Category(
     val id: String,
     val tenantId: String = "",
@@ -331,7 +314,6 @@ data class Category(
     val sortOrder: Int = 0
 )
 
-@JsonClass(generateAdapter = true)
 data class Product(
     val id: String,
     val tenantId: String = "",
@@ -347,18 +329,15 @@ data class Product(
     val updatedAt: String = ""
 )
 
-@JsonClass(generateAdapter = true)
 data class ProductsListResponse(
     val categories: List<Category> = emptyList(),
     val products: List<Product> = emptyList()
 )
 
-@JsonClass(generateAdapter = true)
 data class CategoriesListResponse(
     val categories: List<Category> = emptyList()
 )
 
-@JsonClass(generateAdapter = true)
 data class CreateProductRequest(
     val name: String,
     val description: String? = null,
@@ -369,7 +348,6 @@ data class CreateProductRequest(
     val imageUrl: String? = null
 )
 
-@JsonClass(generateAdapter = true)
 data class CategoryNameRequest(
     val name: String
 )
@@ -377,31 +355,26 @@ data class CategoryNameRequest(
 // ============================================================================
 // Chat / FAQ / AI Suggestions DTOs
 // ============================================================================
-@JsonClass(generateAdapter = true)
 data class ChatSession(
     val sessionId: String,
     val lastMsg: String = "",
     val count: Int = 0
 )
 
-@JsonClass(generateAdapter = true)
 data class ChatSessionsResponse(
     val sessions: List<ChatSession> = emptyList()
 )
 
-@JsonClass(generateAdapter = true)
 data class ChatMessage(
     val role: String = "user",
     val message: String = "",
     val createdAt: String = ""
 )
 
-@JsonClass(generateAdapter = true)
 data class ChatMessagesResponse(
     val messages: List<ChatMessage> = emptyList()
 )
 
-@JsonClass(generateAdapter = true)
 data class Faq(
     val id: String,
     val tenantId: String = "",
@@ -412,23 +385,19 @@ data class Faq(
     val createdAt: String = ""
 )
 
-@JsonClass(generateAdapter = true)
 data class FaqsListResponse(
     val faqs: List<Faq> = emptyList()
 )
 
-@JsonClass(generateAdapter = true)
 data class FaqSingleResponse(
     val faq: Faq? = null
 )
 
-@JsonClass(generateAdapter = true)
 data class CreateFaqRequest(
     val question: String,
     val answer: String
 )
 
-@JsonClass(generateAdapter = true)
 data class FaqSuggestion(
     val id: String,
     val tenantId: String = "",
@@ -438,12 +407,10 @@ data class FaqSuggestion(
     val createdAt: String = ""
 )
 
-@JsonClass(generateAdapter = true)
 data class FaqSuggestionsResponse(
     val suggestions: List<FaqSuggestion> = emptyList()
 )
 
-@JsonClass(generateAdapter = true)
 data class FaqSuggestionActionRequest(
     val action: String, // "approve" or "reject"
     val answer: String? = null,
@@ -453,7 +420,6 @@ data class FaqSuggestionActionRequest(
 // ============================================================================
 // Tenant Profile / Pengaturan DTOs
 // ============================================================================
-@JsonClass(generateAdapter = true)
 data class TenantProfile(
     val name: String = "",
     val slug: String = "",
@@ -472,14 +438,12 @@ data class TenantProfile(
 // ============================================================================
 // Payment Settings DTOs (GET / PUT admin/payment-settings)
 // ============================================================================
-@JsonClass(generateAdapter = true)
 data class BankAccount(
     val bank: String = "",
     val number: String = "",
     val holder: String = ""
 )
 
-@JsonClass(generateAdapter = true)
 data class PaymentSettings(
     val qrisEnabled: Boolean = false,
     val qrisImageUrl: String? = null,
@@ -492,18 +456,15 @@ data class PaymentSettings(
 // ============================================================================
 // Order Types DTOs (GET / PUT admin/order-types)
 // ============================================================================
-@JsonClass(generateAdapter = true)
 data class OrderTypesResponse(
     val orderTypes: List<String> = emptyList(),
     val dineInSupported: Boolean = true
 )
 
-@JsonClass(generateAdapter = true)
 data class UpdateOrderTypesRequest(
     val orderTypes: List<String>
 )
 
-@JsonClass(generateAdapter = true)
 data class UpdateOrderTypesResponse(
     val ok: Boolean = false,
     val orderTypes: List<String> = emptyList()
@@ -512,40 +473,34 @@ data class UpdateOrderTypesResponse(
 // ============================================================================
 // Reports DTOs (GET admin/laporan)
 // ============================================================================
-@JsonClass(generateAdapter = true)
 data class ReportPeriodeDto(
     val mulai: String = "",
     val sampai: String = ""
 )
 
-@JsonClass(generateAdapter = true)
 data class ReportRingkasanDto(
     val omzet: Long = 0L,
     val pesanan: Int = 0,
     val rataRata: Long = 0L
 )
 
-@JsonClass(generateAdapter = true)
 data class ReportPerHariDto(
     val tanggal: String = "",
     val omzet: Long = 0L,
     val pesanan: Int = 0
 )
 
-@JsonClass(generateAdapter = true)
 data class ReportProdukTerlarisDto(
     val nama: String = "",
     val qty: Int = 0,
     val omzet: Long = 0L
 )
 
-@JsonClass(generateAdapter = true)
 data class ReportPerMetodeDto(
     val pesanan: Int = 0,
     val omzet: Long = 0L
 )
 
-@JsonClass(generateAdapter = true)
 data class ReportRincianDto(
     val id: String = "",
     val code: String = "",
@@ -556,7 +511,6 @@ data class ReportRincianDto(
     val createdAt: String = ""
 )
 
-@JsonClass(generateAdapter = true)
 data class LaporanResponse(
     val range: String = "30d",
     val periode: ReportPeriodeDto = ReportPeriodeDto(),
@@ -570,7 +524,6 @@ data class LaporanResponse(
 // ============================================================================
 // Billing & Notifications DTOs
 // ============================================================================
-@JsonClass(generateAdapter = true)
 data class BillingTenantInfo(
     val id: String = "",
     val name: String = "",
@@ -581,7 +534,6 @@ data class BillingTenantInfo(
     val billingSuspended: Boolean = false
 )
 
-@JsonClass(generateAdapter = true)
 data class BillingPaymentMethod(
     val id: String = "",
     val type: String = "", // QRIS | BANK
@@ -595,7 +547,6 @@ data class BillingPaymentMethod(
     val isActive: Boolean = true
 )
 
-@JsonClass(generateAdapter = true)
 data class Invoice(
     val id: String,
     val tenantId: String = "",
@@ -616,7 +567,6 @@ data class Invoice(
     val statusEnum: InvoiceStatus get() = InvoiceStatus.fromApi(status)
 }
 
-@JsonClass(generateAdapter = true)
 data class BillingResponse(
     val tenant: BillingTenantInfo = BillingTenantInfo(),
     val monthlyFee: Long = 0L,
@@ -625,7 +575,6 @@ data class BillingResponse(
     val invoices: List<Invoice> = emptyList()
 )
 
-@JsonClass(generateAdapter = true)
 data class BillingNotification(
     val id: String,
     val stage: String = "",
@@ -638,13 +587,11 @@ data class BillingNotification(
     val isUnread: Boolean get() = readAt.isNullOrBlank()
 }
 
-@JsonClass(generateAdapter = true)
 data class NotificationsResponse(
     val unread: Int = 0,
     val notifications: List<BillingNotification> = emptyList()
 )
 
-@JsonClass(generateAdapter = true)
 data class MarkNotificationsReadRequest(
     val all: Boolean? = null,
     val ids: List<String>? = null
