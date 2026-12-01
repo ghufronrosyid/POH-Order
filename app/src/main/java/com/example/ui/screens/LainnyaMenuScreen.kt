@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,6 +53,8 @@ import com.example.data.model.MoreScreen
 import com.example.data.model.resolvePohImageUrl
 import com.example.data.network.PohNetworkProvider
 import com.example.ui.icons.PohIcons
+import com.example.ui.theme.FixedGlassHeaderTitle
+import com.example.ui.theme.FixedGlassTopBar
 import com.example.ui.theme.GlassCard
 import com.example.ui.theme.GlassIconBadge
 import com.example.ui.theme.GlassOutlinedButton
@@ -74,9 +77,11 @@ import com.example.ui.theme.PohTealPrimary
 import com.example.ui.theme.PohTextMuted
 import com.example.ui.theme.PohTextPrimary
 import com.example.ui.theme.PohTextSecondary
+import com.example.ui.theme.PohTopBarClearance
 import com.example.ui.theme.PohWarning
 import com.example.ui.theme.StatusPill
 import com.example.ui.theme.ThemeModeToggleButton
+import com.example.ui.theme.rememberIsListScrolled
 import com.example.viewmodel.PohAdminUiState
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -93,33 +98,19 @@ fun LainnyaMenuScreen(
 
     val unpaidInvoices = state.billing.invoices.count { it.statusEnum == InvoiceStatus.BELUM_LUNAS }
     val logoUrl = resolvePohImageUrl(state.tenantProfile.logoUrl)
+    val listState = rememberLazyListState()
+    val isScrolled by rememberIsListScrolled(listState)
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .navigationBarsPadding(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = PohBottomNavClearance),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Menu Lainnya",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = PohTextPrimary
-                    )
-                    ThemeModeToggleButton(
-                        buttonSize = 42.dp,
-                        iconSize = 18.dp,
-                        tag = "theme_toggle_more_button"
-                    )
-                }
-
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = PohTopBarClearance, bottom = PohBottomNavClearance),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
                 GlassCard(
                     highlightBorder = true,
                     onClick = { onNavigate(MoreScreen.PROFIL_TOKO) }
@@ -184,7 +175,6 @@ fun LainnyaMenuScreen(
                     }
                 }
             }
-        }
 
         item {
             Text(
@@ -328,6 +318,24 @@ fun LainnyaMenuScreen(
                 onClick = { showLogoutDialog = true },
                 modifier = Modifier.fillMaxWidth(),
                 tag = "logout_button"
+            )
+        }
+        }
+
+        FixedGlassTopBar(
+            isScrolled = isScrolled,
+            modifier = Modifier.align(Alignment.TopCenter)
+        ) {
+            FixedGlassHeaderTitle(
+                title = "Menu Lainnya",
+                subtitle = state.displayStoreName,
+                isScrolled = isScrolled,
+                modifier = Modifier.weight(1f)
+            )
+            ThemeModeToggleButton(
+                buttonSize = 42.dp,
+                iconSize = 18.dp,
+                tag = "theme_toggle_more_button"
             )
         }
     }

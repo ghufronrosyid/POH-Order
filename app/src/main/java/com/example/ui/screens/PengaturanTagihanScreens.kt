@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -100,12 +101,14 @@ import com.example.ui.theme.PohTealPrimary
 import com.example.ui.theme.PohTextMuted
 import com.example.ui.theme.PohTextPrimary
 import com.example.ui.theme.PohTextSecondary
+import com.example.ui.theme.PohTopBarClearance
 import com.example.ui.theme.PohWarning
 import com.example.ui.theme.PohWarningBg
 import com.example.ui.theme.StatusPill
 import com.example.ui.theme.SubScreenTopBar
 import com.example.ui.theme.ThemeModeToggleButton
 import com.example.ui.theme.formatRupiah
+import com.example.ui.theme.rememberIsListScrolled
 import com.example.util.CoordinateParser
 import com.example.util.OrderAlertNotifier
 import com.example.viewmodel.PohAdminUiState
@@ -198,22 +201,19 @@ fun PengaturanScreen(
     val displayLat = lat ?: -6.2088
     val displayLng = lng ?: 106.8456
 
+    val listState = rememberLazyListState()
+    val isScrolled by rememberIsListScrolled(listState)
+
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .navigationBarsPadding()
                 .imePadding(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = PohBottomNavClearance),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = PohTopBarClearance, bottom = PohBottomNavClearance),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            item {
-                SubScreenTopBar(
-                    title = "Pengaturan Toko",
-                    subtitle = "Jam operasional, lokasi pin, radius antar & Telegram",
-                    onBack = onBack
-                )
-            }
 
         // 1. Tutup Sementara Toggle
         item {
@@ -647,9 +647,18 @@ fun PengaturanScreen(
             )
         }
         }
+        SubScreenTopBar(
+            title = "Pengaturan Toko",
+            subtitle = "Jam operasional, lokasi pin, radius antar & Telegram",
+            onBack = onBack,
+            isScrolled = isScrolled,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
         GlassOverlayLoadingBar(
             visible = state.isProfileLoading || state.isMutating,
-            modifier = Modifier.align(Alignment.TopCenter)
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 64.dp)
         )
     }
 }
@@ -757,32 +766,23 @@ fun TagihanScreen(
         .filter { it.isActive }
         .sortedBy { it.sortOrder }
 
+    val listState = rememberLazyListState()
+    val isScrolled by rememberIsListScrolled(listState)
+
     Box(modifier = Modifier.fillMaxSize()) {
         GlassPullToRefresh(
             isRefreshing = state.isBillingLoading,
-            onRefresh = onRefresh
+            onRefresh = onRefresh,
+            indicatorTopPadding = PohTopBarClearance
         ) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .navigationBarsPadding(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = PohBottomNavClearance),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = PohTopBarClearance, bottom = PohBottomNavClearance),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                item {
-                    SubScreenTopBar(
-                        title = "Tagihan & Langganan",
-                        subtitle = "Paket ${billing.tenant.packageName.ifBlank { "-" }} • ${billing.tenant.status.ifBlank { "-" }}",
-                        onBack = onBack,
-                        trailing = {
-                            ThemeModeToggleButton(
-                                buttonSize = 44.dp,
-                                iconSize = 18.dp,
-                                tag = "theme_toggle_billing_button"
-                            )
-                        }
-                    )
-                }
 
         // Dynamic Subscription Summary from server (monthlyFee & tenant status)
         item {
@@ -927,9 +927,25 @@ fun TagihanScreen(
         }
             }
         }
+        SubScreenTopBar(
+            title = "Tagihan & Langganan",
+            subtitle = "Paket ${billing.tenant.packageName.ifBlank { "-" }} • ${billing.tenant.status.ifBlank { "-" }}",
+            onBack = onBack,
+            isScrolled = isScrolled,
+            modifier = Modifier.align(Alignment.TopCenter),
+            trailing = {
+                ThemeModeToggleButton(
+                    buttonSize = 44.dp,
+                    iconSize = 18.dp,
+                    tag = "theme_toggle_billing_button"
+                )
+            }
+        )
         GlassOverlayLoadingBar(
             visible = state.isMutating,
-            modifier = Modifier.align(Alignment.TopCenter)
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 64.dp)
         )
     }
 

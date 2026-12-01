@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -88,9 +89,13 @@ import com.example.ui.theme.PohTealPrimary
 import com.example.ui.theme.PohTextMuted
 import com.example.ui.theme.PohTextPrimary
 import com.example.ui.theme.PohTextSecondary
+import com.example.ui.theme.FixedGlassHeaderTitle
+import com.example.ui.theme.FixedGlassTopBar
+import com.example.ui.theme.PohTopBarClearance
 import com.example.ui.theme.StatusPill
 import com.example.ui.theme.SubScreenTopBar
 import com.example.ui.theme.ThemeModeToggleButton
+import com.example.ui.theme.rememberIsListScrolled
 import com.example.viewmodel.PohAdminUiState
 
 @Composable
@@ -137,64 +142,24 @@ fun ChatAiScreen(
                 onDelete = { onDeleteSession(sessionTarget.sessionId) }
             )
         } else {
+            val listState = rememberLazyListState()
+            val isScrolled by rememberIsListScrolled(listState)
             Box(modifier = Modifier.fillMaxSize()) {
                 GlassPullToRefresh(
                     isRefreshing = state.isChatLoading,
-                    onRefresh = onRefresh
+                    onRefresh = onRefresh,
+                    indicatorTopPadding = PohTopBarClearance
                 ) {
                     LazyColumn(
+                        state = listState,
                         modifier = Modifier
                             .fillMaxSize()
                             .navigationBarsPadding(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = PohBottomNavClearance),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = PohTopBarClearance, bottom = PohBottomNavClearance),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Konsultasi AI",
-                                            style = MaterialTheme.typography.headlineMedium,
-                                            color = PohTextPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = "Riwayat chat bot pelanggan (read-only), FAQ & saran AI",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = PohTextSecondary,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        ThemeModeToggleButton(
-                                            buttonSize = 42.dp,
-                                            iconSize = 18.dp,
-                                            tag = "theme_toggle_chat_button"
-                                        )
-                                        AnimatedVisibility(
-                                            visible = segmentIdx == 1,
-                                            enter = fadeIn(tween(180)) + expandHorizontally(),
-                                            exit = fadeOut(tween(140)) + shrinkHorizontally()
-                                        ) {
-                                            GlassPrimaryButton(
-                                                text = "FAQ Baru",
-                                                icon = PohIcons.Plus,
-                                                tag = "add_faq_button",
-                                                onClick = {
-                                                    editingFaq = null
-                                                    showFaqDialog = true
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
 
                 GlassSegmentedControl(
                     options = listOf(
@@ -275,9 +240,47 @@ fun ChatAiScreen(
         }
                     }
                 }
+
+                FixedGlassTopBar(
+                    isScrolled = isScrolled,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                ) {
+                    FixedGlassHeaderTitle(
+                        title = "Konsultasi AI",
+                        subtitle = "Riwayat chat bot, FAQ & saran AI",
+                        isScrolled = isScrolled,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        ThemeModeToggleButton(
+                            buttonSize = 40.dp,
+                            iconSize = 18.dp,
+                            tag = "theme_toggle_chat_button"
+                        )
+                        AnimatedVisibility(
+                            visible = segmentIdx == 1,
+                            enter = fadeIn(tween(180)) + expandHorizontally(),
+                            exit = fadeOut(tween(140)) + shrinkHorizontally()
+                        ) {
+                            GlassPrimaryButton(
+                                text = "FAQ Baru",
+                                icon = PohIcons.Plus,
+                                tag = "add_faq_button",
+                                onClick = {
+                                    editingFaq = null
+                                    showFaqDialog = true
+                                }
+                            )
+                        }
+                    }
+                }
+
                 GlassOverlayLoadingBar(
                     visible = state.isMutating,
-                    modifier = Modifier.align(Alignment.TopCenter)
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 64.dp)
                 )
             }
         }
@@ -410,35 +413,18 @@ private fun ChatSessionDetailView(
     onDelete: () -> Unit
 ) {
     BackHandler(onBack = onBack)
+    val detailListState = rememberLazyListState()
+    val detailScrolled by rememberIsListScrolled(detailListState)
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
+            state = detailListState,
             modifier = Modifier
                 .fillMaxSize()
                 .navigationBarsPadding(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = PohBottomNavClearance),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = PohTopBarClearance, bottom = PohBottomNavClearance),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            item {
-                SubScreenTopBar(
-                    title = "Sesi #${session.sessionId.take(8)}",
-                    subtitle = "${session.count} pesan • Riwayat AI (hanya baca)",
-                    onBack = onBack,
-                    trailing = {
-                        Surface(
-                            onClick = onDelete,
-                            shape = CircleShape,
-                            color = PohDangerBg,
-                            border = BorderStroke(1.dp, PohDanger.copy(alpha = 0.4f)),
-                            modifier = Modifier.size(44.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(PohIcons.Trash, contentDescription = "Hapus sesi chat", tint = PohDanger, modifier = Modifier.size(18.dp))
-                            }
-                        }
-                    }
-                )
-            }
 
         if (messages.isEmpty() && !isLoading) {
             item {
@@ -500,9 +486,31 @@ private fun ChatSessionDetailView(
             }
         }
         }
+        SubScreenTopBar(
+            title = "Sesi #${session.sessionId.take(8)}",
+            subtitle = "${session.count} pesan • Riwayat AI (hanya baca)",
+            onBack = onBack,
+            isScrolled = detailScrolled,
+            modifier = Modifier.align(Alignment.TopCenter),
+            trailing = {
+                Surface(
+                    onClick = onDelete,
+                    shape = CircleShape,
+                    color = PohDangerBg,
+                    border = BorderStroke(1.dp, PohDanger.copy(alpha = 0.4f)),
+                    modifier = Modifier.size(42.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(PohIcons.Trash, contentDescription = "Hapus sesi chat", tint = PohDanger, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        )
         GlassOverlayLoadingBar(
             visible = isLoading,
-            modifier = Modifier.align(Alignment.TopCenter)
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 64.dp)
         )
     }
 }

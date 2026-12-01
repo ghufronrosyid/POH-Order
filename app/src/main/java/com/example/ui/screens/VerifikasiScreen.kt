@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -92,9 +93,13 @@ import com.example.ui.theme.PohTextPrimary
 import com.example.ui.theme.PohTextSecondary
 import com.example.ui.theme.PohWarning
 import com.example.ui.theme.PohWarningBg
+import com.example.ui.theme.FixedGlassHeaderTitle
+import com.example.ui.theme.FixedGlassTopBar
+import com.example.ui.theme.PohTopBarClearance
 import com.example.ui.theme.StatusPill
 import com.example.ui.theme.ThemeModeToggleButton
 import com.example.ui.theme.formatRupiah
+import com.example.ui.theme.rememberIsListScrolled
 import com.example.viewmodel.PohAdminUiState
 
 @Composable
@@ -119,55 +124,34 @@ fun VerifikasiScreen(
     val pendingCount = state.orderCounts[OrderStatus.MENUNGGU_VERIFIKASI.apiValue] ?: 0
     val verifiedCount = state.orderCounts[OrderStatus.DIVERIFIKASI.apiValue] ?: 0
     val cancelledCount = state.orderCounts[OrderStatus.DIBATALKAN.apiValue] ?: 0
+    val listState = rememberLazyListState()
+    val isScrolled by rememberIsListScrolled(listState)
 
-    GlassPullToRefresh(
-        isRefreshing = state.isVerificationsLoading,
-        onRefresh = onRefresh
-    ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .navigationBarsPadding(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = PohBottomNavClearance),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+    Box(modifier = Modifier.fillMaxSize()) {
+        GlassPullToRefresh(
+            isRefreshing = state.isVerificationsLoading,
+            onRefresh = onRefresh,
+            indicatorTopPadding = PohTopBarClearance
         ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .navigationBarsPadding(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = PohTopBarClearance, bottom = PohBottomNavClearance),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
 
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(
-                            text = "Verifikasi Pembayaran",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = PohTextPrimary
-                        )
-                        Text(
-                            text = "$pendingCount bukti menunggu tinjauan admin",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = PohTextSecondary
-                        )
-                    }
-                    ThemeModeToggleButton(
-                        buttonSize = 44.dp,
-                        iconSize = 19.dp,
-                        tag = "theme_toggle_verifications_button"
-                    )
-                }
-
-                GlassSegmentedControl(
-                    options = listOf(
-                        "Menunggu ($pendingCount)",
-                        "Diterima ($verifiedCount)",
-                        "Ditolak ($cancelledCount)"
-                    ),
-                    selectedIndex = selectedTabIndex,
-                    onSelect = { idx -> onSelectStatusTab(tabs[idx]) }
-                )
-            }
+            GlassSegmentedControl(
+                options = listOf(
+                    "Menunggu ($pendingCount)",
+                    "Diterima ($verifiedCount)",
+                    "Ditolak ($cancelledCount)"
+                ),
+                selectedIndex = selectedTabIndex,
+                onSelect = { idx -> onSelectStatusTab(tabs[idx]) }
+            )
         }
 
         if (state.verificationOrders.isEmpty() && !state.isVerificationsLoading) {
@@ -193,10 +177,32 @@ fun VerifikasiScreen(
                 )
             }
         }
-    }
+            }
+        }
+
+        FixedGlassTopBar(
+            isScrolled = isScrolled,
+            modifier = Modifier.align(Alignment.TopCenter)
+        ) {
+            FixedGlassHeaderTitle(
+                title = "Verifikasi Pembayaran",
+                subtitle = "$pendingCount bukti menunggu tinjauan admin",
+                isScrolled = isScrolled,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            ThemeModeToggleButton(
+                buttonSize = 42.dp,
+                iconSize = 19.dp,
+                tag = "theme_toggle_verifications_button"
+            )
+        }
+
         GlassOverlayLoadingBar(
             visible = state.isMutating,
-            modifier = Modifier.align(Alignment.TopCenter)
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 64.dp)
         )
     }
 

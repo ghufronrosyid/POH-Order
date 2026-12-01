@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -88,7 +89,9 @@ import com.example.ui.theme.PohTealPrimary
 import com.example.ui.theme.PohTextMuted
 import com.example.ui.theme.PohTextPrimary
 import com.example.ui.theme.PohTextSecondary
+import com.example.ui.theme.PohTopBarClearance
 import com.example.ui.theme.SubScreenTopBar
+import com.example.ui.theme.rememberIsListScrolled
 import com.example.viewmodel.PohAdminUiState
 
 // ============================================================================
@@ -115,22 +118,19 @@ fun ProfilTokoScreen(
         if (uri != null) localLogoUri = uri
     }
 
+    val listState = rememberLazyListState()
+    val isScrolled by rememberIsListScrolled(listState)
+
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .navigationBarsPadding()
                 .imePadding(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = PohBottomNavClearance),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = PohTopBarClearance, bottom = PohBottomNavClearance),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            item {
-                SubScreenTopBar(
-                    title = "Profil Toko",
-                    subtitle = if (p.slug.isNotBlank()) "Slug: /${p.slug}" else "Identitas toko POH Order",
-                    onBack = onBack
-                )
-            }
 
         item {
             GlassCard(highlightBorder = true) {
@@ -218,9 +218,18 @@ fun ProfilTokoScreen(
             }
         }
         }
+        SubScreenTopBar(
+            title = "Profil Toko",
+            subtitle = if (p.slug.isNotBlank()) "Slug: /${p.slug}" else "Identitas toko POH Order",
+            onBack = onBack,
+            isScrolled = isScrolled,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
         GlassOverlayLoadingBar(
             visible = state.isProfileLoading || state.isMutating,
-            modifier = Modifier.align(Alignment.TopCenter)
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 64.dp)
         )
     }
 }
@@ -250,23 +259,19 @@ fun PembayaranScreen(
     }
 
     val qrisFullUrl = resolvePohImageUrl(config.qrisImageUrl)
+    val listState = rememberLazyListState()
+    val isScrolled by rememberIsListScrolled(listState)
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .navigationBarsPadding()
                 .imePadding(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = PohBottomNavClearance),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = PohTopBarClearance, bottom = PohBottomNavClearance),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            item {
-                SubScreenTopBar(
-                    title = "Metode Pembayaran",
-                    subtitle = "Atur QRIS, rekening transfer bank & tunai",
-                    onBack = onBack
-                )
-            }
 
         // 1. QRIS
         item {
@@ -545,9 +550,18 @@ fun PembayaranScreen(
             }
         }
         }
+        SubScreenTopBar(
+            title = "Metode Pembayaran",
+            subtitle = "Atur QRIS, rekening transfer bank & tunai",
+            onBack = onBack,
+            isScrolled = isScrolled,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
         GlassOverlayLoadingBar(
             visible = state.isPaymentLoading || state.isMutating,
-            modifier = Modifier.align(Alignment.TopCenter)
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 64.dp)
         )
     }
 
@@ -654,21 +668,18 @@ fun TipePesananScreen(
         if (dineInSupported && dineIn) add("DINE_IN")
     }
 
+    val listState = rememberLazyListState()
+    val isScrolled by rememberIsListScrolled(listState)
+
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .navigationBarsPadding(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = PohBottomNavClearance),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = PohTopBarClearance, bottom = PohBottomNavClearance),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            item {
-                SubScreenTopBar(
-                    title = "Tipe Pesanan",
-                    subtitle = "Pilih layanan pemesanan yang aktif di storefront",
-                    onBack = onBack
-                )
-            }
 
         item {
             OrderTypeToggleCard(
@@ -734,9 +745,18 @@ fun TipePesananScreen(
             }
         }
         }
+        SubScreenTopBar(
+            title = "Tipe Pesanan",
+            subtitle = "Pilih layanan pemesanan yang aktif di storefront",
+            onBack = onBack,
+            isScrolled = isScrolled,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
         GlassOverlayLoadingBar(
             visible = state.isOrderTypesLoading || state.isMutating,
-            modifier = Modifier.align(Alignment.TopCenter)
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 64.dp)
         )
     }
 }

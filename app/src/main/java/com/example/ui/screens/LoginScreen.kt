@@ -5,7 +5,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,25 +35,27 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import com.example.R
+import com.example.ui.components.AnimatedPohOrderLogo
+import com.example.ui.components.rememberLoginChoreography
+import com.example.ui.components.syncedRowReveal
 import com.example.ui.icons.PohIcons
 import com.example.ui.theme.GlassCard
 import com.example.ui.theme.GlassPrimaryButton
@@ -61,6 +63,7 @@ import com.example.ui.theme.GlassTextField
 import com.example.ui.theme.PohBorderGlass
 import com.example.ui.theme.PohDanger
 import com.example.ui.theme.PohDangerBg
+import com.example.ui.theme.PohGlassFillLight
 import com.example.ui.theme.PohInputBgFocused
 import com.example.ui.theme.PohInputBgUnfocused
 import com.example.ui.theme.PohMint
@@ -68,20 +71,31 @@ import com.example.ui.theme.PohTextMuted
 import com.example.ui.theme.PohTextPrimary
 import com.example.ui.theme.PohTextSecondary
 import com.example.ui.theme.ThemeModeToggleButton
+import kotlinx.coroutines.launch
 
 /**
  * Login screen for POH Order Admin (single account = single store, no store picker).
+ * Features a separated multi-layer animated POH Order logo synchronized beat-by-beat
+ * with every row of the login form — including a seamless choreographed arrival after Step 3.
  */
 @Composable
 fun LoginScreen(
     isLoading: Boolean,
     errorMessage: String?,
     onLogin: (String, String) -> Unit,
-    onShowIntro: (() -> Unit)? = null
+    onShowIntro: (() -> Unit)? = null,
+    entranceKey: Int = 0,
+    fromOnboardingStep3: Boolean = false
 ) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
+
+    val choreography = rememberLoginChoreography(
+        entranceKey = entranceKey,
+        fromOnboardingStep3 = fromOnboardingStep3
+    )
+    val scope = rememberCoroutineScope()
 
     Box(
         modifier = Modifier
@@ -97,205 +111,298 @@ fun LoginScreen(
                 .padding(20.dp),
             contentAlignment = Alignment.Center
         ) {
-        GlassCard(
-            highlightBorder = true,
-            contentPadding = PaddingValues(24.dp),
-            modifier = Modifier.widthIn(max = 420.dp)
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+            GlassCard(
+                highlightBorder = true,
+                contentPadding = PaddingValues(24.dp),
+                modifier = Modifier
+                    .widthIn(max = 420.dp)
+                    .syncedRowReveal(
+                        progress = choreography.cardProgress.value,
+                        slideDistanceDp = if (fromOnboardingStep3) 34f else 22f,
+                        startScale = if (fromOnboardingStep3) 0.94f else 0.97f
+                    )
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(82.dp)
-                        .clip(CircleShape)
-                        .background(Color.White)
-                        .border(2.dp, PohMint.copy(alpha = 0.75f), CircleShape)
-                        .padding(10.dp),
-                    contentAlignment = Alignment.Center
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.ic_launcher_foreground_asset),
-                        contentDescription = "Logo POH Order",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize()
+                    // BEAT 0..6: Separated POH Order vector logo (Headband, Left/Right Earcups,
+                    // Curved Mic Boom, Gold Mic Orb, 4-Point AI Sparkle Star, Lock-in Shimmer)
+                    AnimatedPohOrderLogo(
+                        choreography = choreography,
+                        isLoading = isLoading,
+                        size = 96.dp,
+                        onClick = {
+                            scope.launch { choreography.replayLogoOnly() }
+                        }
                     )
-                }
 
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "POH Order Admin",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = PohTextPrimary
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Masuk menggunakan akun admin toko Anda",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = PohTextSecondary
-                    )
-                }
-
-                AnimatedVisibility(
-                    visible = !errorMessage.isNullOrBlank(),
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically()
-                ) {
-                    Row(
+                    // BEAT 2 (synced with Earcup pills snapping into place): Header Row
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(PohDangerBg)
-                            .border(1.dp, PohDanger.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            .syncedRowReveal(
+                                progress = choreography.headerRowProgress.value,
+                                slideDistanceDp = 18f,
+                                startScale = 0.96f
+                            )
                     ) {
-                        Icon(
-                            imageVector = PohIcons.Alert,
-                            contentDescription = null,
-                            tint = PohDanger,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        if (fromOnboardingStep3) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = PohGlassFillLight,
+                                border = BorderStroke(1.dp, PohMint.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .padding(bottom = 8.dp)
+                                    .testTag("login_step3_ready_badge")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = PohIcons.Sparkles,
+                                        contentDescription = null,
+                                        tint = PohMint,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = "POH Agent Siap Aktif",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = PohMint,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+
                         Text(
-                            text = errorMessage.orEmpty(),
+                            text = "POH Order Admin",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = PohTextPrimary
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Masuk menggunakan akun admin toko Anda",
                             style = MaterialTheme.typography.bodySmall,
-                            color = PohDanger
+                            color = PohTextSecondary
                         )
                     }
-                }
 
-                GlassTextField(
-                    value = email,
-                    onValueChange = { email = it },
-                    label = "Email Admin Toko",
-                    placeholder = "admin@toko.id",
-                    leadingIcon = PohIcons.Mail,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Email,
-                        imeAction = ImeAction.Next
-                    ),
-                    tag = "login_email_input"
-                )
-
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = { Text("Password", style = MaterialTheme.typography.labelMedium) },
-                    placeholder = { Text("Masukkan password", style = MaterialTheme.typography.bodyMedium, color = PohTextMuted) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = PohIcons.Lock,
-                            contentDescription = null,
-                            tint = PohMint,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    },
-                    trailingIcon = {
-                        Box(
+                    AnimatedVisibility(
+                        visible = !errorMessage.isNullOrBlank(),
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically()
+                    ) {
+                        Row(
                             modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .clickable { passwordVisible = !passwordVisible },
-                            contentAlignment = Alignment.Center
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(PohDangerBg)
+                                .border(1.dp, PohDanger.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Icon(
-                                imageVector = if (passwordVisible) PohIcons.EyeOff else PohIcons.Eye,
-                                contentDescription = if (passwordVisible) "Sembunyikan password" else "Lihat password",
-                                tint = PohTextSecondary,
+                                imageVector = PohIcons.Alert,
+                                contentDescription = null,
+                                tint = PohDanger,
                                 modifier = Modifier.size(18.dp)
                             )
+                            Text(
+                                text = errorMessage.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = PohDanger
+                            )
                         }
-                    },
-                    visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Password,
-                        imeAction = ImeAction.Done
-                    ),
-                    keyboardActions = KeyboardActions(
-                        onDone = {
-                            if (!isLoading) onLogin(email, password)
-                        }
-                    ),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = PohMint,
-                        unfocusedBorderColor = PohBorderGlass,
-                        focusedContainerColor = PohInputBgFocused,
-                        unfocusedContainerColor = PohInputBgUnfocused,
-                        focusedLabelColor = PohMint,
-                        unfocusedLabelColor = PohTextSecondary,
-                        focusedTextColor = PohTextPrimary,
-                        unfocusedTextColor = PohTextPrimary,
-                        cursorColor = PohMint
-                    ),
-                    textStyle = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("login_password_input")
-                )
+                    }
 
-                Spacer(modifier = Modifier.height(4.dp))
-
-                if (isLoading) {
+                    // BEAT 3 (synced with Mic Boom Arm sweeping out): Email Input Row
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp),
-                        contentAlignment = Alignment.Center
+                            .syncedRowReveal(
+                                progress = choreography.emailRowProgress.value,
+                                slideDistanceDp = 22f,
+                                startScale = 0.965f
+                            )
                     ) {
-                        CircularProgressIndicator(
-                            color = PohMint,
-                            strokeWidth = 2.5.dp,
-                            modifier = Modifier.size(28.dp)
+                        GlassTextField(
+                            value = email,
+                            onValueChange = { email = it },
+                            label = "Email Admin Toko",
+                            placeholder = "admin@toko.id",
+                            leadingIcon = PohIcons.Mail,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Email,
+                                imeAction = ImeAction.Next
+                            ),
+                            tag = "login_email_input"
                         )
                     }
-                } else {
-                    GlassPrimaryButton(
-                        text = "Masuk ke Admin Toko",
-                        icon = PohIcons.Store,
-                        enabled = email.isNotBlank() && password.isNotBlank(),
-                        modifier = Modifier.fillMaxWidth(),
-                        tag = "login_submit_button",
-                        onClick = { onLogin(email, password) }
-                    )
-                }
 
-                Text(
-                    text = "Sesi admin disimpan aman dengan cookie terenkripsi (7 hari).",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = PohTextMuted
-                )
-
-                if (onShowIntro != null) {
-                    Row(
+                    // BEAT 4 (synced with Gold Mic Tip Orb landing): Password Input Row
+                    Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable { onShowIntro() }
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
-                            .testTag("login_replay_intro_button"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            .fillMaxWidth()
+                            .syncedRowReveal(
+                                progress = choreography.passwordRowProgress.value,
+                                slideDistanceDp = 22f,
+                                startScale = 0.965f
+                            )
                     ) {
-                        Icon(
-                            imageVector = PohIcons.Bot,
-                            contentDescription = null,
-                            tint = PohMint,
-                            modifier = Modifier.size(16.dp)
+                        OutlinedTextField(
+                            value = password,
+                            onValueChange = { password = it },
+                            label = { Text("Password", style = MaterialTheme.typography.labelMedium) },
+                            placeholder = {
+                                Text(
+                                    "Masukkan password",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = PohTextMuted
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = PohIcons.Lock,
+                                    contentDescription = null,
+                                    tint = PohMint,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            trailingIcon = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .clickable { passwordVisible = !passwordVisible },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (passwordVisible) PohIcons.EyeOff else PohIcons.Eye,
+                                        contentDescription = if (passwordVisible) "Sembunyikan password" else "Lihat password",
+                                        tint = PohTextSecondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            },
+                            visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    if (!isLoading) onLogin(email, password)
+                                }
+                            ),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = PohMint,
+                                unfocusedBorderColor = PohBorderGlass,
+                                focusedContainerColor = PohInputBgFocused,
+                                unfocusedContainerColor = PohInputBgUnfocused,
+                                focusedLabelColor = PohMint,
+                                unfocusedLabelColor = PohTextSecondary,
+                                focusedTextColor = PohTextPrimary,
+                                unfocusedTextColor = PohTextPrimary,
+                                cursorColor = PohMint
+                            ),
+                            textStyle = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("login_password_input")
                         )
+                    }
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    // BEAT 5 (synced with 4-Point AI Sparkle Star blooming): Submit Button Row
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .syncedRowReveal(
+                                progress = choreography.buttonRowProgress.value,
+                                slideDistanceDp = 24f,
+                                startScale = 0.95f
+                            )
+                    ) {
+                        if (isLoading) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(
+                                    color = PohMint,
+                                    strokeWidth = 2.5.dp,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+                        } else {
+                            GlassPrimaryButton(
+                                text = "Masuk ke Admin Toko",
+                                icon = PohIcons.Store,
+                                enabled = email.isNotBlank() && password.isNotBlank(),
+                                modifier = Modifier.fillMaxWidth(),
+                                tag = "login_submit_button",
+                                onClick = { onLogin(email, password) }
+                            )
+                        }
+                    }
+
+                    // BEAT 6 (synced with final logo lock-in shimmer): Footer & Replay Intro Row
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .syncedRowReveal(
+                                progress = choreography.footerRowProgress.value,
+                                slideDistanceDp = 16f,
+                                startScale = 0.98f
+                            )
+                    ) {
                         Text(
-                            text = "Lihat Intro POH Agent AI",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = PohMint
+                            text = "Sesi admin disimpan aman dengan cookie terenkripsi (7 hari).",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = PohTextMuted
                         )
+
+                        if (onShowIntro != null) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { onShowIntro() }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                                    .testTag("login_replay_intro_button"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = PohIcons.Bot,
+                                    contentDescription = null,
+                                    tint = PohMint,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "Lihat Intro POH Agent AI",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = PohMint
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
-        }
+
         ThemeModeToggleButton(
             buttonSize = 42.dp,
             iconSize = 18.dp,
@@ -303,6 +410,11 @@ fun LoginScreen(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(top = 12.dp, end = 16.dp)
+                .syncedRowReveal(
+                    progress = choreography.cardProgress.value,
+                    slideDistanceDp = -12f,
+                    startScale = 0.92f
+                )
         )
     }
 }

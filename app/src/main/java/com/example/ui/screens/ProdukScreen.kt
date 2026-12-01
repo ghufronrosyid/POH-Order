@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -93,9 +94,13 @@ import com.example.ui.theme.PohTextPrimary
 import com.example.ui.theme.PohTextSecondary
 import com.example.ui.theme.PohWarning
 import com.example.ui.theme.PohWarningBg
+import com.example.ui.theme.FixedGlassHeaderTitle
+import com.example.ui.theme.FixedGlassTopBar
+import com.example.ui.theme.PohTopBarClearance
 import com.example.ui.theme.StatusPill
 import com.example.ui.theme.ThemeModeToggleButton
 import com.example.ui.theme.formatRupiah
+import com.example.ui.theme.rememberIsListScrolled
 import com.example.viewmodel.PohAdminUiState
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -129,64 +134,26 @@ fun ProdukScreen(
         matchesCat && matchesQ
     }
 
+    val listState = rememberLazyListState()
+    val isScrolled by rememberIsListScrolled(listState)
+
     Box(modifier = Modifier.fillMaxSize()) {
         GlassPullToRefresh(
             isRefreshing = state.isProductsLoading,
-            onRefresh = onRefresh
+            onRefresh = onRefresh,
+            indicatorTopPadding = PohTopBarClearance
         ) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .navigationBarsPadding()
                     .imePadding(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = PohBottomNavClearance),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = PohTopBarClearance, bottom = PohBottomNavClearance),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Produk & Kategori",
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    color = PohTextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${state.products.size} produk • ${state.categories.size} kategori",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = PohTextSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        ThemeModeToggleButton(
-                            buttonSize = 42.dp,
-                            iconSize = 18.dp,
-                            tag = "theme_toggle_products_button"
-                        )
-                        GlassPrimaryButton(
-                            text = if (segmentIdx == 0) "Tambah" else "Kategori",
-                            icon = PohIcons.Plus,
-                            tag = "add_product_or_category_button",
-                            onClick = {
-                                if (segmentIdx == 0) {
-                                    editingProduct = null
-                                    showProductSheet = true
-                                } else {
-                                    editingCategory = null
-                                    showCategoryDialog = true
-                                }
-                            }
-                        )
-                    }
-                }
 
                 GlassSegmentedControl(
                     options = listOf("Produk (${state.products.size})", "Kategori (${state.categories.size})"),
@@ -271,9 +238,46 @@ fun ProdukScreen(
         }
             }
         }
+
+        FixedGlassTopBar(
+            isScrolled = isScrolled,
+            modifier = Modifier.align(Alignment.TopCenter)
+        ) {
+            FixedGlassHeaderTitle(
+                title = "Produk & Kategori",
+                subtitle = "${state.products.size} produk • ${state.categories.size} kategori",
+                isScrolled = isScrolled,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                ThemeModeToggleButton(
+                    buttonSize = 40.dp,
+                    iconSize = 18.dp,
+                    tag = "theme_toggle_products_button"
+                )
+                GlassPrimaryButton(
+                    text = if (segmentIdx == 0) "Tambah" else "Kategori",
+                    icon = PohIcons.Plus,
+                    tag = "add_product_or_category_button",
+                    onClick = {
+                        if (segmentIdx == 0) {
+                            editingProduct = null
+                            showProductSheet = true
+                        } else {
+                            editingCategory = null
+                            showCategoryDialog = true
+                        }
+                    }
+                )
+            }
+        }
+
         GlassOverlayLoadingBar(
             visible = state.isMutating,
-            modifier = Modifier.align(Alignment.TopCenter)
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 64.dp)
         )
     }
 

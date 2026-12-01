@@ -182,7 +182,7 @@ private val pohAgentSplashSteps = listOf(
  */
 @Composable
 fun SplashOnboardingScreen(
-    onFinished: () -> Unit
+    onFinished: (completedStep3: Boolean) -> Unit
 ) {
     val pagerState = rememberPagerState(pageCount = { pohAgentSplashSteps.size })
     val scope = rememberCoroutineScope()
@@ -265,7 +265,7 @@ fun SplashOnboardingScreen(
                     modifier = Modifier
                         .height(48.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .clickable { onFinished() }
+                        .clickable { onFinished(false) }
                         .padding(horizontal = 14.dp)
                         .testTag("splash_skip_button"),
                     contentAlignment = Alignment.Center
@@ -397,7 +397,7 @@ fun SplashOnboardingScreen(
                     tag = if (isLastPage) "splash_start_button" else "splash_next_button",
                     onClick = {
                         if (isLastPage) {
-                            onFinished()
+                            onFinished(true)
                         } else {
                             scope.launch {
                                 pagerState.animateScrollToPage(

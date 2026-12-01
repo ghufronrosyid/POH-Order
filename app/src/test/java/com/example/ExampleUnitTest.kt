@@ -31,6 +31,7 @@ import com.example.ui.theme.PohThemeState
 import com.example.data.model.Order
 import com.example.data.model.OrderItem
 import com.example.util.CoordinateParser
+import com.example.util.MapProjection
 import com.example.util.PohPrintHelper
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
@@ -164,5 +165,30 @@ class ExampleUnitTest {
         assertTrue(text.contains("POH-12345678"))
         assertTrue(text.contains("2x Kopi Susu"))
         assertTrue(text.contains("Meja     : 4"))
+    }
+
+    @Test
+    fun mapProjection_roundTripsCoordinatesAndRadius() {
+        val points = listOf(
+            -6.2088 to 106.8456, // Jakarta
+            -7.2575 to 112.7521, // Surabaya
+            -8.6705 to 115.2126, // Denpasar
+            3.5952 to 98.6722    // Medan
+        )
+        for ((lat, lng) in points) {
+            for (zoom in listOf(10, 14, 17)) {
+                val tile = MapProjection.latLngToTile(lat, lng, zoom)
+                val (roundLat, roundLng) = MapProjection.tileToLatLng(tile.x, tile.y, zoom)
+                assertEquals(lat, roundLat, 0.00001)
+                assertEquals(lng, roundLng, 0.00001)
+            }
+        }
+
+        val radiusDp = MapProjection.radiusKmToDp(radiusKm = 2.0, latitude = -6.2088, zoom = 14)
+        assertTrue(radiusDp > 100f && radiusDp < 350f)
+        assertEquals(15, MapProjection.recommendedZoomForRadius(null))
+        assertEquals(12, MapProjection.recommendedZoomForRadius(5.0))
+        assertTrue(MapProjection.tileUrl(15, 26111, 16955, isDark = true).contains("dark_all"))
+        assertTrue(MapProjection.tileUrl(15, 26111, 16955, isDark = false).contains("voyager"))
     }
 }

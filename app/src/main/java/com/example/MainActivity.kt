@@ -14,6 +14,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
@@ -53,6 +55,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -158,6 +161,8 @@ fun PohOrderAdminApp(
         mutableStateOf(OnboardingPreferences.hasSeenSplash(context))
     }
     var forceReplaySplash by remember { mutableStateOf(false) }
+    var enteredLoginFromStep3 by remember { mutableStateOf(false) }
+    var loginEntranceNonce by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(isOnline) {
         viewModel.onConnectivityChanged(isOnline)
@@ -198,13 +203,22 @@ fun PohOrderAdminApp(
         Box(modifier = Modifier.fillMaxSize()) {
             AnimatedContent(
                 targetState = if (showSplash) "splash" else "app",
-                transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(180)) },
+                transitionSpec = {
+                    if (targetState == "app") {
+                        (fadeIn(tween(300)) + scaleIn(initialScale = 0.96f, animationSpec = tween(300))) togetherWith
+                            (fadeOut(tween(220)) + scaleOut(targetScale = 1.03f, animationSpec = tween(220)))
+                    } else {
+                        fadeIn(tween(240)) togetherWith fadeOut(tween(180))
+                    }
+                },
                 label = "splash_app_transition"
             ) { mode ->
                 when (mode) {
                     "splash" -> {
                         SplashOnboardingScreen(
-                            onFinished = {
+                            onFinished = { completedStep3 ->
+                                enteredLoginFromStep3 = completedStep3
+                                loginEntranceNonce += 1
                                 forceReplaySplash = false
                                 hasSeenSplash = true
                                 OnboardingPreferences.markSplashCompleted(context)
@@ -240,7 +254,9 @@ fun PohOrderAdminApp(
                         isLoading = state.isLoggingIn,
                         errorMessage = state.loginError,
                         onLogin = viewModel::login,
-                        onShowIntro = { forceReplaySplash = true }
+                        onShowIntro = { forceReplaySplash = true },
+                        entranceKey = loginEntranceNonce,
+                        fromOnboardingStep3 = enteredLoginFromStep3
                     )
                 }
 

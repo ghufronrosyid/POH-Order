@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -75,10 +76,12 @@ import com.example.ui.theme.PohTealPrimary
 import com.example.ui.theme.PohTextMuted
 import com.example.ui.theme.PohTextPrimary
 import com.example.ui.theme.PohTextSecondary
+import com.example.ui.theme.PohTopBarClearance
 import com.example.ui.theme.StatusPill
 import com.example.ui.theme.SubScreenTopBar
 import com.example.ui.theme.formatRupiah
 import com.example.ui.theme.formatRupiahCompact
+import com.example.ui.theme.rememberIsListScrolled
 import com.example.viewmodel.PohAdminUiState
 
 // ============================================================================
@@ -104,32 +107,23 @@ fun LaporanScreen(
         state.reportPeriod.label
     }
 
-    GlassPullToRefresh(
-        isRefreshing = state.isReportLoading,
-        onRefresh = { onSelectPeriod(state.reportPeriod) }
-    ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .navigationBarsPadding(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = PohBottomNavClearance),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+    val listState = rememberLazyListState()
+    val isScrolled by rememberIsListScrolled(listState)
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        GlassPullToRefresh(
+            isRefreshing = state.isReportLoading,
+            onRefresh = { onSelectPeriod(state.reportPeriod) },
+            indicatorTopPadding = PohTopBarClearance
         ) {
-            item {
-                SubScreenTopBar(
-                    title = "Laporan Penjualan",
-                    subtitle = periodSubtitle,
-                    onBack = onBack,
-                    trailing = {
-                        GlassPrimaryButton(
-                            text = "Cetak",
-                            icon = PohIcons.Printer,
-                            tag = "print_report_button",
-                            onClick = { showPrintDialog = true }
-                        )
-                    }
-                )
-            }
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .navigationBarsPadding(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = PohTopBarClearance, bottom = PohBottomNavClearance),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
 
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -417,7 +411,24 @@ fun LaporanScreen(
                 }
             }
         }
+            }
         }
+
+        SubScreenTopBar(
+            title = "Laporan Penjualan",
+            subtitle = periodSubtitle,
+            onBack = onBack,
+            isScrolled = isScrolled,
+            modifier = Modifier.align(Alignment.TopCenter),
+            trailing = {
+                GlassPrimaryButton(
+                    text = "Cetak",
+                    icon = PohIcons.Printer,
+                    tag = "print_report_button",
+                    onClick = { showPrintDialog = true }
+                )
+            }
+        )
     }
 
     if (showPrintDialog) {

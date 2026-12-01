@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -107,10 +108,13 @@ import com.example.ui.theme.PohTextPrimary
 import com.example.ui.theme.PohTextSecondary
 import com.example.ui.theme.PohWarning
 import com.example.ui.theme.PohWarningBg
+import com.example.ui.theme.FixedGlassTopBar
+import com.example.ui.theme.PohTopBarClearance
 import com.example.ui.theme.StatusPill
 import com.example.ui.theme.ThemeModeToggleButton
 import com.example.ui.theme.formatRupiah
 import com.example.ui.theme.formatRupiahCompact
+import com.example.ui.theme.rememberIsListScrolled
 import com.example.viewmodel.PohAdminUiState
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -133,161 +137,23 @@ fun RingkasanScreen(
         if (o.isNullOrBlank() || c.isNullOrBlank()) "Buka 24 Jam" else "$o–$c WIB"
     }
 
-    GlassPullToRefresh(
-        isRefreshing = state.isDashboardLoading,
-        onRefresh = onRefresh
-    ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .navigationBarsPadding(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = PohBottomNavClearance),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+    val listState = rememberLazyListState()
+    val isScrolled by rememberIsListScrolled(listState)
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        GlassPullToRefresh(
+            isRefreshing = state.isDashboardLoading,
+            onRefresh = onRefresh,
+            indicatorTopPadding = PohTopBarClearance
         ) {
-
-        // 1. Header: Store Logo + Name + Buka/Tutup + Refresh + Notifications Bell
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .navigationBarsPadding(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = PohTopBarClearance, bottom = PohBottomNavClearance),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                val logoUrl = resolvePohImageUrl(state.tenantProfile.logoUrl)
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(CircleShape)
-                        .background(PohTealPrimary.copy(alpha = 0.25f))
-                        .border(1.5.dp, PohMint.copy(alpha = 0.55f), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (logoUrl != null) {
-                        AsyncImage(
-                            model = logoUrl,
-                            imageLoader = PohNetworkProvider.imageLoader,
-                            contentDescription = "Logo Toko",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Icon(
-                            imageVector = PohIcons.Store,
-                            contentDescription = "Logo Toko",
-                            tint = PohMint,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = state.displayStoreName,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = PohTextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = openHoursLabel,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = PohTextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                // Store Buka / Tutup live pill toggle
-                val openColor by animateColorAsState(
-                    targetValue = if (state.isStoreOpen) PohSuccess else PohDanger,
-                    animationSpec = tween(220),
-                    label = "store_open_fg"
-                )
-                val openBg by animateColorAsState(
-                    targetValue = if (state.isStoreOpen) PohSuccessBg else PohDangerBg,
-                    animationSpec = tween(220),
-                    label = "store_open_bg"
-                )
-                Surface(
-                    onClick = onToggleStoreOpen,
-                    enabled = !state.isMutating,
-                    shape = RoundedCornerShape(50),
-                    color = openBg,
-                    border = BorderStroke(1.dp, openColor.copy(alpha = 0.5f)),
-                    modifier = Modifier
-                        .height(40.dp)
-                        .testTag("store_status_toggle")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(openColor)
-                        )
-                        Text(
-                            text = if (state.isStoreOpen) "Buka" else "Tutup",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = openColor
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(6.dp))
-
-                // Light / Dark theme swap button
-                ThemeModeToggleButton(
-                    buttonSize = 40.dp,
-                    iconSize = 18.dp,
-                    tag = "theme_toggle_dashboard_button"
-                )
-
-                Spacer(modifier = Modifier.width(6.dp))
-
-                // Notification bell button
-                Box(modifier = Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                    Surface(
-                        onClick = { showNotificationsSheet = true },
-                        shape = CircleShape,
-                        color = PohGlassFill,
-                        border = BorderStroke(1.dp, PohBorderGlass),
-                        modifier = Modifier
-                            .size(40.dp)
-                            .testTag("notifications_button")
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = PohIcons.Bell,
-                                contentDescription = "Notifikasi",
-                                tint = PohMint,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                    if (state.unreadNotificationsCount > 0) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(top = 2.dp, end = 2.dp)
-                                .size(17.dp)
-                                .clip(CircleShape)
-                                .background(PohDanger)
-                                .border(1.5.dp, PohCharcoalBg, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = if (state.unreadNotificationsCount > 9) "9+" else "${state.unreadNotificationsCount}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-            }
-        }
 
         // Closed status banner with smooth reveal
         item {
@@ -452,10 +318,160 @@ fun RingkasanScreen(
                 )
             }
         }
-    }
+            }
+        }
+
+        // Fixed-Top Animated Glass Navbar
+        FixedGlassTopBar(
+            isScrolled = isScrolled,
+            modifier = Modifier.align(Alignment.TopCenter)
+        ) {
+            val logoUrl = resolvePohImageUrl(state.tenantProfile.logoUrl)
+            Box(
+                modifier = Modifier
+                    .size(if (isScrolled) 40.dp else 44.dp)
+                    .clip(CircleShape)
+                    .background(PohTealPrimary.copy(alpha = 0.25f))
+                    .border(1.5.dp, PohMint.copy(alpha = 0.55f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                if (logoUrl != null) {
+                    AsyncImage(
+                        model = logoUrl,
+                        imageLoader = PohNetworkProvider.imageLoader,
+                        contentDescription = "Logo Toko",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(
+                        imageVector = PohIcons.Store,
+                        contentDescription = "Logo Toko",
+                        tint = PohMint,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = state.displayStoreName,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = PohTextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                AnimatedVisibility(
+                    visible = !isScrolled,
+                    enter = fadeIn(tween(180)) + expandVertically(tween(200)),
+                    exit = fadeOut(tween(140)) + shrinkVertically(tween(180))
+                ) {
+                    Text(
+                        text = openHoursLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PohTextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            // Store Buka / Tutup live pill toggle
+            val openColor by animateColorAsState(
+                targetValue = if (state.isStoreOpen) PohSuccess else PohDanger,
+                animationSpec = tween(220),
+                label = "store_open_fg"
+            )
+            val openBg by animateColorAsState(
+                targetValue = if (state.isStoreOpen) PohSuccessBg else PohDangerBg,
+                animationSpec = tween(220),
+                label = "store_open_bg"
+            )
+            Surface(
+                onClick = onToggleStoreOpen,
+                enabled = !state.isMutating,
+                shape = RoundedCornerShape(50),
+                color = openBg,
+                border = BorderStroke(1.dp, openColor.copy(alpha = 0.5f)),
+                modifier = Modifier
+                    .height(38.dp)
+                    .testTag("store_status_toggle")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(openColor)
+                    )
+                    Text(
+                        text = if (state.isStoreOpen) "Buka" else "Tutup",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = openColor
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(6.dp))
+
+            ThemeModeToggleButton(
+                buttonSize = 38.dp,
+                iconSize = 18.dp,
+                tag = "theme_toggle_dashboard_button"
+            )
+
+            Spacer(modifier = Modifier.width(4.dp))
+
+            Box(modifier = Modifier.size(42.dp), contentAlignment = Alignment.Center) {
+                Surface(
+                    onClick = { showNotificationsSheet = true },
+                    shape = CircleShape,
+                    color = PohGlassFill,
+                    border = BorderStroke(1.dp, PohBorderGlass),
+                    modifier = Modifier
+                        .size(38.dp)
+                        .testTag("notifications_button")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = PohIcons.Bell,
+                            contentDescription = "Notifikasi",
+                            tint = PohMint,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                if (state.unreadNotificationsCount > 0) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 2.dp, end = 2.dp)
+                            .size(17.dp)
+                            .clip(CircleShape)
+                            .background(PohDanger)
+                            .border(1.5.dp, PohCharcoalBg, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (state.unreadNotificationsCount > 9) "9+" else "${state.unreadNotificationsCount}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+
         GlassOverlayLoadingBar(
             visible = state.isMutating,
-            modifier = Modifier.align(Alignment.TopCenter)
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 64.dp)
         )
     }
 

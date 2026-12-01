@@ -267,6 +267,9 @@ object PohNetworkProvider {
     lateinit var imageLoader: ImageLoader
         private set
 
+    lateinit var mapTileImageLoader: ImageLoader
+        private set
+
     @Synchronized
     fun init(context: Context) {
         if (initialized) return
@@ -315,6 +318,22 @@ object PohNetworkProvider {
 
         imageLoader = ImageLoader.Builder(appContext)
             .okHttpClient(okHttpClient)
+            .build()
+
+        val mapTileClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request().newBuilder()
+                    .header("User-Agent", "POHOrderAdmin/1.0 (Android)")
+                    .build()
+                chain.proceed(req)
+            }
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .build()
+
+        mapTileImageLoader = ImageLoader.Builder(appContext)
+            .okHttpClient(mapTileClient)
+            .crossfade(160)
             .build()
 
         initialized = true

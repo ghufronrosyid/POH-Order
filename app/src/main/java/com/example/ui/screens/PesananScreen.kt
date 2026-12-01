@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -99,9 +100,13 @@ import com.example.ui.theme.PohTextPrimary
 import com.example.ui.theme.PohTextSecondary
 import com.example.ui.theme.StatusPill
 import com.example.data.model.TenantProfile
+import com.example.ui.theme.FixedGlassHeaderTitle
+import com.example.ui.theme.FixedGlassTopBar
+import com.example.ui.theme.PohTopBarClearance
 import com.example.ui.theme.SubScreenTopBar
 import com.example.ui.theme.ThemeModeToggleButton
 import com.example.ui.theme.formatRupiah
+import com.example.ui.theme.rememberIsListScrolled
 import com.example.util.PohPrintHelper
 import com.example.viewmodel.PohAdminUiState
 import java.util.Locale
@@ -150,47 +155,28 @@ fun PesananScreen(
             }
 
             val totalCount = state.orderCounts[""] ?: state.orders.size
+            val listState = rememberLazyListState()
+            val isScrolled by rememberIsListScrolled(listState)
 
-            GlassPullToRefresh(
-                isRefreshing = state.isOrdersLoading,
-                onRefresh = onRefresh
-            ) {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .navigationBarsPadding()
-                        .imePadding(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = PohBottomNavClearance),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+            Box(modifier = Modifier.fillMaxSize()) {
+                GlassPullToRefresh(
+                    isRefreshing = state.isOrdersLoading,
+                    onRefresh = onRefresh,
+                    indicatorTopPadding = PohTopBarClearance
                 ) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .navigationBarsPadding()
+                            .imePadding(),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = PohTopBarClearance, bottom = PohBottomNavClearance),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
 
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(
-                            text = "Daftar Pesanan",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = PohTextPrimary
-                        )
-                        Text(
-                            text = "$totalCount total pesanan tercatat",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = PohTextSecondary
-                        )
-                    }
-                    ThemeModeToggleButton(
-                        buttonSize = 44.dp,
-                        iconSize = 19.dp,
-                        tag = "theme_toggle_orders_button"
-                    )
-                }
-
-                GlassSearchBar(
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    GlassSearchBar(
                     query = state.orderSearchQuery,
                     onQueryChange = onSearchChange,
                     placeholder = "Cari nama, kode POH-XXXXXXXX, atau meja...",
@@ -235,6 +221,25 @@ fun PesananScreen(
                             )
                         }
                     }
+                    }
+                }
+
+                FixedGlassTopBar(
+                    isScrolled = isScrolled,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                ) {
+                    FixedGlassHeaderTitle(
+                        title = "Daftar Pesanan",
+                        subtitle = "$totalCount total pesanan tercatat",
+                        isScrolled = isScrolled,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    ThemeModeToggleButton(
+                        buttonSize = 42.dp,
+                        iconSize = 19.dp,
+                        tag = "theme_toggle_orders_button"
+                    )
                 }
             }
         }
@@ -448,25 +453,18 @@ private fun OrderDetailView(
     var showProofZoom by remember { mutableStateOf(false) }
 
     val proofFullUrl = resolvePohImageUrl(order.paymentProofUrl)
+    val detailListState = rememberLazyListState()
+    val detailScrolled by rememberIsListScrolled(detailListState)
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
+            state = detailListState,
             modifier = Modifier
                 .fillMaxSize()
                 .navigationBarsPadding(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = PohBottomNavClearance),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = PohTopBarClearance, bottom = PohBottomNavClearance),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-        item {
-            SubScreenTopBar(
-                title = order.code,
-                subtitle = "${order.customerName} • ${formatIsoToWib(order.createdAt)}",
-                onBack = onBack,
-                trailing = {
-                    StatusPill(text = status.label, color = statusColor, backgroundColor = statusBg)
-                }
-            )
-        }
 
         // Order Type & Customer Card
         item {
@@ -808,10 +806,22 @@ private fun OrderDetailView(
                 }
             }
         }
-    }
+        }
+        SubScreenTopBar(
+            title = order.code,
+            subtitle = "${order.customerName} • ${formatIsoToWib(order.createdAt)}",
+            onBack = onBack,
+            isScrolled = detailScrolled,
+            modifier = Modifier.align(Alignment.TopCenter),
+            trailing = {
+                StatusPill(text = status.label, color = statusColor, backgroundColor = statusBg)
+            }
+        )
         GlassOverlayLoadingBar(
             visible = isMutating,
-            modifier = Modifier.align(Alignment.TopCenter)
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 64.dp)
         )
     }
 

@@ -4,13 +4,16 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -53,7 +56,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -68,23 +75,193 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalContext
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.example.data.network.PohNetworkProvider
 import com.example.ui.icons.PohIcons
+import com.example.util.MapProjection
 import java.text.NumberFormat
 import java.util.Locale
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.roundToInt
 
 /** Unified bottom clearance so FloatingPillBottomNav never overlaps scrollable content. */
 val PohBottomNavClearance = 124.dp
 
+/** Unified top clearance so FixedGlassTopBar never overlaps the first scrolled card. */
+val PohTopBarClearance = 82.dp
+
 /** Unified horizontal screen gutter and card radius across all 11 admin screens. */
 val PohScreenHorizontalPadding = 16.dp
 val PohCardCornerRadius = 22.dp
+
+/**
+ * Efficient scroll threshold detector backed by derivedStateOf (no per-pixel recomposition).
+ */
+@Composable
+fun rememberIsListScrolled(
+    listState: LazyListState,
+    thresholdPx: Int = 14
+): State<Boolean> {
+    return remember(listState, thresholdPx) {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > thresholdPx
+        }
+    }
+}
+
+/**
+ * Fixed-top frosted glass navbar that smoothly animates into an elevated floating glass pill
+ * with glowing mint-teal border and compact spacing as soon as the screen is scrolled.
+ */
+@Composable
+fun FixedGlassTopBar(
+    isScrolled: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit
+) {
+    val springSpec = spring<Dp>(stiffness = Spring.StiffnessMediumLow)
+    val outerHorizontal by animateDpAsState(
+        targetValue = if (isScrolled) 10.dp else 0.dp,
+        animationSpec = springSpec,
+        label = "topbar_outer_h"
+    )
+    val outerTop by animateDpAsState(
+        targetValue = if (isScrolled) 6.dp else 2.dp,
+        animationSpec = springSpec,
+        label = "topbar_outer_top"
+    )
+    val innerHorizontal by animateDpAsState(
+        targetValue = if (isScrolled) 12.dp else 16.dp,
+        animationSpec = springSpec,
+        label = "topbar_inner_h"
+    )
+    val innerVertical by animateDpAsState(
+        targetValue = if (isScrolled) 8.dp else 10.dp,
+        animationSpec = springSpec,
+        label = "topbar_inner_v"
+    )
+    val cornerRadius by animateDpAsState(
+        targetValue = if (isScrolled) 22.dp else 0.dp,
+        animationSpec = springSpec,
+        label = "topbar_radius"
+    )
+    val elevation by animateDpAsState(
+        targetValue = if (isScrolled) 12.dp else 0.dp,
+        animationSpec = tween(220),
+        label = "topbar_elevation"
+    )
+    val containerColor by animateColorAsState(
+        targetValue = if (isScrolled) PohGlassNavFill else Color.Transparent,
+        animationSpec = tween(220),
+        label = "topbar_bg"
+    )
+    val borderAlpha by animateFloatAsState(
+        targetValue = if (isScrolled) 1f else 0f,
+        animationSpec = tween(220),
+        label = "topbar_border_alpha"
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (isScrolled) 0.992f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "topbar_scale"
+    )
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = outerHorizontal, end = outerHorizontal, top = outerTop)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .testTag("fixed_top_navbar")
+    ) {
+        Surface(
+            shape = RoundedCornerShape(cornerRadius),
+            color = containerColor,
+            shadowElevation = elevation,
+            border = if (borderAlpha > 0.01f) {
+                BorderStroke(
+                    width = 1.dp,
+                    brush = Brush.linearGradient(
+                        listOf(
+                            PohMint.copy(alpha = 0.44f * borderAlpha),
+                            PohTealAccent.copy(alpha = 0.22f * borderAlpha),
+                            PohBorderSubtle.copy(alpha = borderAlpha)
+                        )
+                    )
+                )
+            } else {
+                null
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = innerHorizontal, vertical = innerVertical),
+                verticalAlignment = Alignment.CenterVertically,
+                content = content
+            )
+        }
+    }
+}
+
+/**
+ * Animated title + subtitle block for FixedGlassTopBar that smoothly collapses the subtitle
+ * and compacts when the list is scrolled down.
+ */
+@Composable
+fun FixedGlassHeaderTitle(
+    title: String,
+    subtitle: String? = null,
+    isScrolled: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier) {
+        Text(
+            text = title,
+            style = if (isScrolled) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
+            color = PohTextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        AnimatedVisibility(
+            visible = !isScrolled && !subtitle.isNullOrBlank(),
+            enter = fadeIn(tween(180)) + expandVertically(tween(200)),
+            exit = fadeOut(tween(140)) + shrinkVertically(tween(180))
+        ) {
+            Text(
+                text = subtitle.orEmpty(),
+                style = MaterialTheme.typography.bodySmall,
+                color = PohTextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
 
 fun formatRupiah(amount: Long): String {
     val formatter = NumberFormat.getNumberInstance(Locale("in", "ID"))
@@ -128,6 +305,7 @@ fun GlassPullToRefresh(
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
+    indicatorTopPadding: Dp = 0.dp,
     content: @Composable BoxScope.() -> Unit
 ) {
     val state = rememberPullToRefreshState()
@@ -141,7 +319,9 @@ fun GlassPullToRefresh(
                 isRefreshing = isRefreshing,
                 containerColor = PohSurfaceElevated,
                 color = PohMint,
-                modifier = Modifier.align(Alignment.TopCenter)
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = indicatorTopPadding)
             )
         },
         modifier = modifier.fillMaxSize()
@@ -753,14 +933,19 @@ fun SubScreenTopBar(
     title: String,
     subtitle: String? = null,
     onBack: () -> Unit,
+    isScrolled: Boolean = false,
+    modifier: Modifier = Modifier,
     trailing: (@Composable () -> Unit)? = null
 ) {
     val backInteraction = remember { MutableInteractionSource() }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
+    val backBtnSize by animateDpAsState(
+        targetValue = if (isScrolled) 42.dp else 46.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "subbar_back_size"
+    )
+    FixedGlassTopBar(
+        isScrolled = isScrolled,
+        modifier = modifier
     ) {
         Surface(
             onClick = onBack,
@@ -770,7 +955,7 @@ fun SubScreenTopBar(
             border = BorderStroke(1.dp, PohBorderGlass),
             modifier = Modifier
                 .pressScaleFeedback(backInteraction, pressedScale = 0.94f)
-                .size(48.dp)
+                .size(backBtnSize)
                 .testTag("back_button")
         ) {
             Box(contentAlignment = Alignment.Center) {
@@ -786,14 +971,18 @@ fun SubScreenTopBar(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.headlineSmall,
+                style = if (isScrolled) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
                 color = PohTextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            if (!subtitle.isNullOrBlank()) {
+            AnimatedVisibility(
+                visible = !isScrolled && !subtitle.isNullOrBlank(),
+                enter = fadeIn(tween(180)) + expandVertically(tween(200)),
+                exit = fadeOut(tween(140)) + shrinkVertically(tween(180))
+            ) {
                 Text(
-                    text = subtitle,
+                    text = subtitle.orEmpty(),
                     style = MaterialTheme.typography.bodySmall,
                     color = PohTextSecondary,
                     maxLines = 1,
@@ -849,8 +1038,9 @@ fun GlassEmptyState(
 }
 
 /**
- * Interactive dark-glass vector map card with road grid, optional delivery radius ring,
- * and tappable pin relocation for Pengaturan & Pesanan Detail.
+ * Real interactive slippy-tile minimap (CartoDB Dark Matter / Voyager OpenStreetMap tiles)
+ * with accurate Web Mercator projection for any coordinate worldwide, true metric delivery
+ * radius overlay, interactive tap-to-move-pin, and floating zoom controls.
  */
 @Composable
 fun InteractiveMapPinCard(
@@ -862,104 +1052,201 @@ fun InteractiveMapPinCard(
     onLocationPicked: ((Double, Double) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    // Normalize pin position within visual map box from lat/lng offset around Jakarta (-6.2088, 106.8456)
-    val pinFractionX = (((longitude - 106.79) / 0.12).coerceIn(0.15, 0.85)).toFloat()
-    val pinFractionY = ((((-6.15) - latitude) / 0.12).coerceIn(0.18, 0.82)).toFloat()
+    val isDark = PohThemeState.isDark
+    val context = LocalContext.current
+    val density = LocalDensity.current
 
-    Box(
+    var zoom by remember {
+        mutableIntStateOf(MapProjection.recommendedZoomForRadius(radiusKm))
+    }
+
+    // Auto-adjust zoom when delivery radius changes significantly so the radius ring remains visible
+    LaunchedEffect(radiusKm) {
+        if (radiusKm != null && radiusKm > 0.0) {
+            zoom = MapProjection.recommendedZoomForRadius(radiusKm)
+        }
+    }
+
+    val centerTile = remember(latitude, longitude, zoom) {
+        MapProjection.latLngToTile(latitude, longitude, zoom)
+    }
+
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(175.dp)
+            .height(if (interactive) 225.dp else 200.dp)
             .clip(RoundedCornerShape(18.dp))
             .background(PohMapCanvasBg)
             .border(1.dp, PohBorderGlass, RoundedCornerShape(18.dp))
-            .pointerInput(interactive) {
+            .clipToBounds()
+            .pointerInput(interactive, latitude, longitude, zoom, density) {
                 if (interactive && onLocationPicked != null) {
                     detectTapGestures { offset ->
-                        val fx = (offset.x / size.width).coerceIn(0.1f, 0.9f)
-                        val fy = (offset.y / size.height).coerceIn(0.1f, 0.9f)
-                        val newLng = 106.79 + fx * 0.12
-                        val newLat = -6.15 - fy * 0.12
-                        onLocationPicked(
-                            (Math.round(newLat * 10000.0) / 10000.0),
-                            (Math.round(newLng * 10000.0) / 10000.0)
-                        )
+                        val dxDp = (offset.x - size.width / 2f) / density.density
+                        val dyDp = (offset.y - size.height / 2f) / density.density
+                        val tappedTileX = centerTile.x + (dxDp / MapProjection.TILE_SIZE_DP)
+                        val tappedTileY = centerTile.y + (dyDp / MapProjection.TILE_SIZE_DP)
+                        val (newLat, newLng) = MapProjection.tileToLatLng(tappedTileX, tappedTileY, zoom)
+                        val roundedLat = Math.round(newLat * 1_000_000.0) / 1_000_000.0
+                        val roundedLng = Math.round(newLng * 1_000_000.0) / 1_000_000.0
+                        onLocationPicked(roundedLat, roundedLng)
                     }
                 }
             }
     ) {
+        val widthDp = maxWidth.value
+        val heightDp = maxHeight.value
+
+        // 1. Subtle themed fallback grid underneath tiles (visible briefly while loading or offline)
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
             if (w <= 0f || h <= 0f) return@Canvas
-
-            // Subtle map grid & stylized roads
-            val gridColor = PohMint.copy(alpha = 0.08f)
+            val gridColor = PohMint.copy(alpha = if (isDark) 0.08f else 0.12f)
             for (i in 1..6) {
-                drawLine(gridColor, Offset(w * i / 7f, 0f), Offset(w * i / 7f, h), 1.5f)
+                drawLine(gridColor, Offset(w * i / 7f, 0f), Offset(w * i / 7f, h), 1.2f)
             }
             for (i in 1..4) {
-                drawLine(gridColor, Offset(0f, h * i / 5f), Offset(w, h * i / 5f), 1.5f)
+                drawLine(gridColor, Offset(0f, h * i / 5f), Offset(w, h * i / 5f), 1.2f)
             }
-            // Diagonal arterial roads
-            val roadColor = PohTealAccent.copy(alpha = 0.22f)
-            drawLine(roadColor, Offset(0f, h * 0.72f), Offset(w, h * 0.28f), 5f)
-            drawLine(roadColor, Offset(w * 0.22f, 0f), Offset(w * 0.68f, h), 4f)
-            drawLine(PohTealPrimary.copy(alpha = 0.16f), Offset(0f, h * 0.25f), Offset(w, h * 0.62f), 3f)
+        }
 
-            val pinCenter = Offset(w * pinFractionX, h * pinFractionY)
+        // 2. Real slippy-tile layer measured at exact pixel tile size & placed at integer pixel seams
+        val baseTileX = floor(centerTile.x).toInt()
+        val baseTileY = floor(centerTile.y).toInt()
+        val tileSpanX = ceil((widthDp / 2f) / MapProjection.TILE_SIZE_DP).toInt() + 1
+        val tileSpanY = ceil((heightDp / 2f) / MapProjection.TILE_SIZE_DP).toInt() + 1
+        val maxTileIndex = (1 shl zoom) - 1
 
-            // Delivery radius visual circle
+        val visibleTiles = remember(baseTileX, baseTileY, tileSpanX, tileSpanY, zoom, widthDp, heightDp, isDark, centerTile) {
+            buildList {
+                for (dy in -tileSpanY..tileSpanY) {
+                    val ty = baseTileY + dy
+                    if (ty !in 0..maxTileIndex) continue
+                    for (dx in -tileSpanX..tileSpanX) {
+                        val rawTx = baseTileX + dx
+                        val leftDp = (widthDp / 2f) + ((rawTx - centerTile.x) * MapProjection.TILE_SIZE_DP).toFloat()
+                        val topDp = (heightDp / 2f) + ((ty - centerTile.y) * MapProjection.TILE_SIZE_DP).toFloat()
+                        if (leftDp + MapProjection.TILE_SIZE_DP < -8f || leftDp > widthDp + 8f) continue
+                        if (topDp + MapProjection.TILE_SIZE_DP < -8f || topDp > heightDp + 8f) continue
+                        val wrappedTx = MapProjection.wrapTileX(rawTx, zoom)
+                        add(Triple(MapProjection.tileUrl(zoom, wrappedTx, ty, isDark), leftDp, topDp))
+                    }
+                }
+            }
+        }
+
+        Layout(
+            content = {
+                visibleTiles.forEach { (tileUrl, _, _) ->
+                    AsyncImage(
+                        model = ImageRequest.Builder(context)
+                            .data(tileUrl)
+                            .crossfade(160)
+                            .build(),
+                        imageLoader = PohNetworkProvider.mapTileImageLoader,
+                        contentDescription = null,
+                        contentScale = ContentScale.FillBounds
+                    )
+                }
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .clipToBounds()
+        ) { measurables, constraints ->
+            val tileSizePx = MapProjection.TILE_SIZE_DP.dp.roundToPx()
+            val tileConstraints = Constraints.fixed(tileSizePx, tileSizePx)
+            val placeables = measurables.map { it.measure(tileConstraints) }
+            layout(constraints.maxWidth, constraints.maxHeight) {
+                placeables.forEachIndexed { index, placeable ->
+                    val (_, leftDp, topDp) = visibleTiles[index]
+                    placeable.place(
+                        x = leftDp.dp.roundToPx(),
+                        y = topDp.dp.roundToPx()
+                    )
+                }
+            }
+        }
+
+        // 3. True metric delivery radius circle + glowing center teardrop pin overlay
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            if (w <= 0f || h <= 0f) return@Canvas
+            val center = Offset(w / 2f, h / 2f)
+
             if (radiusKm != null && radiusKm > 0.0) {
-                val rPx = (radiusKm.toFloat() / 15f).coerceIn(0.16f, 0.46f) * minOf(w, h)
+                val radiusDp = MapProjection.radiusKmToDp(radiusKm, latitude, zoom)
+                val rPx = (radiusDp.dp.toPx()).coerceIn(14.dp.toPx(), maxOf(w, h) * 1.4f)
                 drawCircle(
-                    color = PohTealAccent.copy(alpha = 0.18f),
+                    color = PohTealAccent.copy(alpha = if (isDark) 0.22f else 0.16f),
                     radius = rPx,
-                    center = pinCenter
+                    center = center
                 )
                 drawCircle(
-                    color = PohMint.copy(alpha = 0.65f),
+                    color = PohMint.copy(alpha = 0.85f),
                     radius = rPx,
-                    center = pinCenter,
+                    center = center,
                     style = Stroke(
-                        width = 2.5f,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+                        width = 2.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
                     )
                 )
             } else {
-                // Soft glow halo around pin
-                val haloRadius = 42.dp.toPx().coerceAtLeast(1f)
+                val haloRadius = 34.dp.toPx().coerceAtLeast(1f)
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(PohMint.copy(alpha = 0.35f), Color.Transparent),
-                        center = pinCenter,
+                        colors = listOf(PohTealAccent.copy(alpha = 0.34f), Color.Transparent),
+                        center = center,
                         radius = haloRadius
                     ),
                     radius = haloRadius,
-                    center = pinCenter
+                    center = center
                 )
             }
 
-            // Pin marker
+            // Ground shadow dot at exact coordinate tip
             drawCircle(
-                color = PohMint,
-                radius = 9.dp.toPx(),
-                center = pinCenter
+                color = Color.Black.copy(alpha = 0.35f),
+                radius = 5.5.dp.toPx(),
+                center = Offset(center.x, center.y + 1.dp.toPx())
+            )
+
+            // Crisp teardrop map pin whose bottom tip touches exact (center.x, center.y)
+            val pinHeadRadius = 10.dp.toPx()
+            val pinHeadCenter = Offset(center.x, center.y - 16.dp.toPx())
+            val tailPath = Path().apply {
+                moveTo(center.x, center.y)
+                lineTo(center.x - pinHeadRadius * 0.82f, pinHeadCenter.y + pinHeadRadius * 0.42f)
+                lineTo(center.x + pinHeadRadius * 0.82f, pinHeadCenter.y + pinHeadRadius * 0.42f)
+                close()
+            }
+            drawPath(path = tailPath, color = PohTealPrimary)
+            drawCircle(
+                color = PohTealPrimary,
+                radius = pinHeadRadius,
+                center = pinHeadCenter
             )
             drawCircle(
-                color = PohCharcoalDeep,
+                color = Color.White,
+                radius = pinHeadRadius,
+                center = pinHeadCenter,
+                style = Stroke(width = 2.dp.toPx())
+            )
+            drawCircle(
+                color = PohMint,
                 radius = 4.dp.toPx(),
-                center = pinCenter
+                center = pinHeadCenter
             )
         }
 
-        // Top-left label pill
+        // 4. Top-left label pill
         Row(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(10.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(PohCharcoalBg.copy(alpha = 0.85f))
+                .background(PohCharcoalBg.copy(alpha = 0.88f))
                 .border(1.dp, PohBorderGlass, RoundedCornerShape(12.dp))
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -980,30 +1267,92 @@ fun InteractiveMapPinCard(
             )
         }
 
-        // Bottom coordinate badge
+        // 5. Right-side floating Zoom Controls (+ / -)
+        Column(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Surface(
+                onClick = { zoom = (zoom + 1).coerceAtMost(MapProjection.MAX_ZOOM) },
+                enabled = zoom < MapProjection.MAX_ZOOM,
+                shape = RoundedCornerShape(12.dp),
+                color = PohCharcoalBg.copy(alpha = 0.88f),
+                border = BorderStroke(1.dp, PohBorderGlass),
+                modifier = Modifier
+                    .size(38.dp)
+                    .testTag("map_zoom_in_button")
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = PohIcons.Plus,
+                        contentDescription = "Perbesar peta",
+                        tint = if (zoom < MapProjection.MAX_ZOOM) PohMint else PohTextMuted,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+            Surface(
+                onClick = { zoom = (zoom - 1).coerceAtLeast(MapProjection.MIN_ZOOM) },
+                enabled = zoom > MapProjection.MIN_ZOOM,
+                shape = RoundedCornerShape(12.dp),
+                color = PohCharcoalBg.copy(alpha = 0.88f),
+                border = BorderStroke(1.dp, PohBorderGlass),
+                modifier = Modifier
+                    .size(38.dp)
+                    .testTag("map_zoom_out_button")
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "−",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (zoom > MapProjection.MIN_ZOOM) PohMint else PohTextMuted,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        // 6. Bottom-left coordinate & hint pill + bottom-right OSM attribution
         Row(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(10.dp)
+                .padding(start = 10.dp, bottom = 10.dp, end = 64.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(PohCharcoalBg.copy(alpha = 0.85f))
+                .background(PohCharcoalBg.copy(alpha = 0.88f))
                 .border(1.dp, PohBorderSubtle, RoundedCornerShape(10.dp))
                 .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
-                text = String.format(Locale.US, "%.4f, %.4f", latitude, longitude),
+                text = String.format(Locale.US, "%.5f, %.5f", latitude, longitude),
                 style = MonoMetricSmall,
-                color = PohMintSoft
+                color = PohMintSoft,
+                maxLines = 1
             )
             if (interactive) {
                 Text(
-                    text = "• Ketuk peta geser pin",
+                    text = "• Ketuk peta",
                     style = MaterialTheme.typography.labelSmall,
-                    color = PohTextSecondary
+                    color = PohTextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
+
+        Text(
+            text = "© OSM",
+            style = MaterialTheme.typography.labelSmall,
+            color = PohTextMuted,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(8.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(PohCharcoalBg.copy(alpha = 0.72f))
+                .padding(horizontal = 5.dp, vertical = 2.dp)
+        )
     }
 }
