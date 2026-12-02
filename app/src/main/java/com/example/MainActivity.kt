@@ -127,9 +127,14 @@ class MainActivity : ComponentActivity() {
         PohThemeState.init(applicationContext)
         NetworkMonitor.init(applicationContext)
         OrderAlertNotifier.ensureChannel(applicationContext)
+        val initialBarStyle = if (PohThemeState.isDark) {
+            SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+        } else {
+            SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+        }
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+            statusBarStyle = initialBarStyle,
+            navigationBarStyle = initialBarStyle
         )
         setContent {
             val isDark = PohThemeState.isDark
@@ -410,7 +415,8 @@ private fun MainScreenContent(
                 onOpenOrder = viewModel::openOrderDetail,
                 onCloseOrder = viewModel::closeOrderDetail,
                 onUpdateStatus = viewModel::updateOrderStatus,
-                onShowMessage = viewModel::showMessage
+                onShowMessage = viewModel::showMessage,
+                onLoadMore = viewModel::loadMoreOrders
             )
 
             BottomTab.VERIFIKASI -> VerifikasiScreen(
@@ -428,7 +434,8 @@ private fun MainScreenContent(
                 onDeleteProduct = viewModel::deleteProduct,
                 onToggleProductActive = viewModel::toggleProductActive,
                 onUpsertCategory = viewModel::upsertCategory,
-                onDeleteCategory = viewModel::deleteCategory
+                onDeleteCategory = viewModel::deleteCategory,
+                onLoadMoreProducts = viewModel::loadMoreProducts
             )
 
             BottomTab.CHAT -> ChatAiScreen(
@@ -441,7 +448,9 @@ private fun MainScreenContent(
                 onToggleFaqActive = viewModel::toggleFaqActive,
                 onDeleteFaq = viewModel::deleteFaq,
                 onApproveSuggestion = viewModel::approveSuggestion,
-                onRejectSuggestion = viewModel::rejectSuggestion
+                onRejectSuggestion = viewModel::rejectSuggestion,
+                onLoadMoreSessions = viewModel::loadMoreChatSessions,
+                onShowMessage = viewModel::showMessage
             )
 
             BottomTab.LAINNYA -> when (moreScreen) {
@@ -450,18 +459,21 @@ private fun MainScreenContent(
                     onNavigate = viewModel::openMoreScreen,
                     onChangePassword = viewModel::changePassword,
                     onReplayIntro = onReplayIntro,
-                    onLogout = viewModel::logout
+                    onLogout = viewModel::logout,
+                    onShowMessage = viewModel::showMessage
                 )
                 MoreScreen.PROFIL_TOKO -> ProfilTokoScreen(
                     state = state,
                     onBack = viewModel::backToMoreMenu,
-                    onSave = viewModel::saveStoreProfile
+                    onSave = viewModel::saveStoreProfile,
+                    onShowMessage = viewModel::showMessage
                 )
                 MoreScreen.PEMBAYARAN -> PembayaranScreen(
                     state = state,
                     onBack = viewModel::backToMoreMenu,
                     onSavePaymentSettings = viewModel::savePaymentSettings,
-                    onUploadQris = viewModel::uploadQrisImageAndSave
+                    onUploadQris = viewModel::uploadQrisImageAndSave,
+                    onShowMessage = viewModel::showMessage
                 )
                 MoreScreen.TIPE_PESANAN -> TipePesananScreen(
                     state = state,

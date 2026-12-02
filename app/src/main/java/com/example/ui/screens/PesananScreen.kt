@@ -56,9 +56,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -102,11 +106,13 @@ import com.example.ui.theme.StatusPill
 import com.example.data.model.TenantProfile
 import com.example.ui.theme.FixedGlassHeaderTitle
 import com.example.ui.theme.FixedGlassTopBar
+import com.example.ui.theme.PohSuccess
 import com.example.ui.theme.PohTopBarClearance
 import com.example.ui.theme.SubScreenTopBar
 import com.example.ui.theme.ThemeModeToggleButton
 import com.example.ui.theme.formatRupiah
 import com.example.ui.theme.rememberIsListScrolled
+import com.example.util.PohAdminUtils
 import com.example.util.PohPrintHelper
 import com.example.viewmodel.PohAdminUiState
 import java.util.Locale
@@ -120,7 +126,8 @@ fun PesananScreen(
     onOpenOrder: (String) -> Unit,
     onCloseOrder: () -> Unit,
     onUpdateStatus: (String, OrderStatus, String?) -> Unit,
-    onShowMessage: (String) -> Unit
+    onShowMessage: (String) -> Unit,
+    onLoadMore: () -> Unit = {}
 ) {
     val selectedOrder = state.orders.find { it.id == state.selectedOrderId }
 
@@ -219,6 +226,19 @@ fun PesananScreen(
                                 order = order,
                                 onClick = { onOpenOrder(order.id) }
                             )
+                        }
+                        if (state.orders.size >= state.ordersLimit && state.ordersLimit < 500) {
+                            item {
+                                GlassOutlinedButton(
+                                    text = if (state.isLoadingMoreOrders) "Memuat Pesanan..." else "Muat Pesanan Lebih Banyak",
+                                    icon = PohIcons.Refresh,
+                                    tint = PohMint,
+                                    enabled = !state.isLoadingMoreOrders,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    tag = "load_more_orders_button",
+                                    onClick = onLoadMore
+                                )
+                            }
                         }
                     }
                     }
@@ -443,6 +463,8 @@ private fun OrderDetailView(
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
+    val haptic = LocalHapticFeedback.current
     val status = order.statusEnum
     val type = order.typeEnum
     val (statusColor, statusBg) = orderStatusStyle(status)
@@ -531,10 +553,57 @@ private fun OrderDetailView(
                     Spacer(modifier = Modifier.width(8.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(enabled = order.customerWa.isNotBlank()) {
+                                clipboardManager.setText(AnnotatedString(order.customerWa))
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onShowMessage("Nomor WhatsApp pelanggan disalin")
+                            }
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
                     ) {
                         Icon(PohIcons.Phone, contentDescription = null, tint = PohMint, modifier = Modifier.size(15.dp))
-                        Text(order.customerWa, style = MonoMetricSmall, color = PohMint)
+                        Text(order.customerWa.ifBlank { "-" }, style = MonoMetricSmall, color = PohMint)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                val waChatUrl = PohAdminUtils.buildWhatsAppChatUrl(
+                    rawPhone = order.customerWa,
+                    message = PohAdminUtils.buildOrderWhatsAppTemplate(storeProfile.name, order)
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    GlassOutlinedButton(
+                        text = "Salin Kode",
+                        icon = PohIcons.Copy,
+                        tint = PohTealAccent,
+                        modifier = Modifier.weight(1f),
+                        tag = "copy_order_code_button",
+                        onClick = {
+                            clipboardManager.setText(AnnotatedString(order.code))
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onShowMessage("Kode ${order.code} disalin")
+                        }
+                    )
+                    if (waChatUrl != null) {
+                        GlassOutlinedButton(
+                            text = "Chat WA",
+                            icon = PohIcons.Chat,
+                            tint = PohSuccess,
+                            modifier = Modifier.weight(1f),
+                            tag = "quick_chat_wa_button",
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(waChatUrl)))
+                                }.onFailure {
+                                    onShowMessage("Tidak dapat membuka WhatsApp")
+                                }
+                            }
+                        )
                     }
                 }
 

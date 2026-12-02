@@ -28,14 +28,20 @@ import com.example.ui.theme.PohSwitchOffTrack
 import com.example.ui.theme.PohTextPrimary
 import com.example.ui.theme.PohTextSecondary
 import com.example.ui.theme.PohThemeState
+import com.example.data.model.LaporanResponse
 import com.example.data.model.Order
 import com.example.data.model.OrderItem
+import com.example.data.model.ReportPerHariDto
+import com.example.data.model.ReportProdukTerlarisDto
+import com.example.data.model.ReportRingkasanDto
 import com.example.util.CoordinateParser
 import com.example.util.MapProjection
+import com.example.util.PohAdminUtils
 import com.example.util.PohPrintHelper
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -190,5 +196,44 @@ class ExampleUnitTest {
         assertEquals(12, MapProjection.recommendedZoomForRadius(5.0))
         assertTrue(MapProjection.tileUrl(15, 26111, 16955, isDark = true).contains("dark_all"))
         assertTrue(MapProjection.tileUrl(15, 26111, 16955, isDark = false).contains("voyager"))
+    }
+
+    @Test
+    fun pohAdminUtils_whatsappStorefrontTimeAndCsvWorkCorrectly() {
+        assertEquals("628123456789", PohAdminUtils.normalizeWhatsAppNumber("0812-3456-789"))
+        assertEquals("628123456789", PohAdminUtils.normalizeWhatsAppNumber("+62 812 3456 789"))
+        assertEquals("628123456789", PohAdminUtils.normalizeWhatsAppNumber("8123456789"))
+        assertNull(PohAdminUtils.normalizeWhatsAppNumber("123"))
+
+        val waUrl = PohAdminUtils.buildWhatsAppChatUrl("08123456789", "Halo Kak!")
+        assertNotNull(waUrl)
+        assertTrue(waUrl!!.startsWith("https://wa.me/628123456789?text="))
+        assertTrue(waUrl.contains("Halo%20Kak"))
+
+        assertEquals("https://order.mazpoh.site/kopi-poh", PohAdminUtils.buildStorefrontUrl("/kopi-poh/"))
+        assertNull(PohAdminUtils.buildStorefrontUrl("  "))
+
+        assertTrue(PohAdminUtils.isValidTimeHhMm(""))
+        assertTrue(PohAdminUtils.isValidTimeHhMm("08:30"))
+        assertTrue(PohAdminUtils.isValidTimeHhMm("23:59"))
+        assertFalse(PohAdminUtils.isValidTimeHhMm("24:00"))
+        assertFalse(PohAdminUtils.isValidTimeHhMm("8:00"))
+
+        assertEquals("\"Kopi, \"\"Susu\"\"\"", PohAdminUtils.csvEscape("Kopi, \"Susu\""))
+
+        val csv = PohAdminUtils.buildSalesReportCsv(
+            storeName = "Kedai, Poh",
+            periodLabel = "7 Hari",
+            periodSubtitle = "01-07 Des",
+            laporan = LaporanResponse(
+                ringkasan = ReportRingkasanDto(omzet = 150_000, pesanan = 3, rataRata = 50_000),
+                produkTerlaris = listOf(ReportProdukTerlarisDto(nama = "Es Kopi, Gula Aren", qty = 3, omzet = 75_000)),
+                perHari = listOf(ReportPerHariDto(tanggal = "2026-12-01", omzet = 150_000, pesanan = 3))
+            )
+        )
+        assertTrue(csv.contains("Toko,\"Kedai, Poh\""))
+        assertTrue(csv.contains("Total Omzet,150000"))
+        assertTrue(csv.contains("1,\"Es Kopi, Gula Aren\",3,75000"))
+        assertTrue(csv.contains("2026-12-01,3,150000,50000"))
     }
 }

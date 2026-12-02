@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -41,8 +43,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,11 +84,13 @@ import com.example.ui.theme.PohTealPrimary
 import com.example.ui.theme.PohTextMuted
 import com.example.ui.theme.PohTextPrimary
 import com.example.ui.theme.PohTextSecondary
+import com.example.ui.theme.PohBorderSubtle
 import com.example.ui.theme.PohTopBarClearance
 import com.example.ui.theme.PohWarning
 import com.example.ui.theme.StatusPill
 import com.example.ui.theme.ThemeModeToggleButton
 import com.example.ui.theme.rememberIsListScrolled
+import com.example.util.PohAdminUtils
 import com.example.viewmodel.PohAdminUiState
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -91,13 +100,18 @@ fun LainnyaMenuScreen(
     onNavigate: (MoreScreen) -> Unit,
     onChangePassword: (String, String, () -> Unit) -> Unit,
     onReplayIntro: () -> Unit,
-    onLogout: () -> Unit
+    onLogout: () -> Unit,
+    onShowMessage: (String) -> Unit = {}
 ) {
+    val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
+    val haptic = LocalHapticFeedback.current
     var showLogoutDialog by remember { mutableStateOf(false) }
     var showPasswordDialog by remember { mutableStateOf(false) }
 
     val unpaidInvoices = state.billing.invoices.count { it.statusEnum == InvoiceStatus.BELUM_LUNAS }
     val logoUrl = resolvePohImageUrl(state.tenantProfile.logoUrl)
+    val storefrontUrl = PohAdminUtils.buildStorefrontUrl(state.tenantProfile.slug)
     val listState = rememberLazyListState()
     val isScrolled by rememberIsListScrolled(listState)
 
@@ -172,6 +186,50 @@ fun LainnyaMenuScreen(
                             }
                         }
                         Icon(PohIcons.ChevronRight, contentDescription = null, tint = PohMint, modifier = Modifier.size(20.dp))
+                    }
+
+                    if (storefrontUrl != null) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        HorizontalDivider(color = PohBorderSubtle)
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            GlassOutlinedButton(
+                                text = "Salin Link Toko",
+                                icon = PohIcons.Copy,
+                                tint = PohMint,
+                                modifier = Modifier.weight(1f),
+                                tag = "copy_storefront_link_button",
+                                onClick = {
+                                    clipboardManager.setText(AnnotatedString(storefrontUrl))
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onShowMessage("Link storefront disalin")
+                                }
+                            )
+                            GlassPrimaryButton(
+                                text = "Bagikan",
+                                icon = PohIcons.Share,
+                                modifier = Modifier.weight(0.9f),
+                                tag = "share_storefront_link_button",
+                                onClick = {
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_SUBJECT, "Order Online ${state.displayStoreName}")
+                                        putExtra(
+                                            Intent.EXTRA_TEXT,
+                                            "Pesan menu ${state.displayStoreName} langsung online di: $storefrontUrl"
+                                        )
+                                    }
+                                    runCatching {
+                                        context.startActivity(Intent.createChooser(shareIntent, "Bagikan Link Toko"))
+                                    }.onFailure {
+                                        onShowMessage("Gagal membuka menu bagikan")
+                                    }
+                                }
+                            )
+                        }
                     }
                 }
             }

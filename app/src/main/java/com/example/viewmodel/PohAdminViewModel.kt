@@ -81,6 +81,8 @@ data class PohAdminUiState(
     val orderCounts: Map<String, Int> = emptyMap(),
     val orderFilter: OrderStatus? = null,
     val orderSearchQuery: String = "",
+    val ordersLimit: Int = 100,
+    val isLoadingMoreOrders: Boolean = false,
 
     // Screen 3: Verifikasi
     val verificationTabStatus: OrderStatus = OrderStatus.MENUNGGU_VERIFIKASI,
@@ -89,12 +91,18 @@ data class PohAdminUiState(
     // Screen 4: Produk & Kategori
     val products: List<Product> = emptyList(),
     val categories: List<Category> = emptyList(),
+    val productsPage: Int = 1,
+    val hasMoreProducts: Boolean = false,
+    val isLoadingMoreProducts: Boolean = false,
 
     // Screen 5: Chat / Konsultasi AI + FAQ + Saran AI
     val chatSessions: List<ChatSession> = emptyList(),
     val activeChatMessages: List<ChatMessage> = emptyList(),
     val faqs: List<Faq> = emptyList(),
     val faqSuggestions: List<FaqSuggestion> = emptyList(),
+    val chatSessionsPage: Int = 1,
+    val hasMoreChatSessions: Boolean = false,
+    val isLoadingMoreChats: Boolean = false,
 
     // Screen 6 & 10: Tenant Profile & Pengaturan
     val tenantProfile: TenantProfile = TenantProfile(),
@@ -173,7 +181,7 @@ class PohAdminViewModel(
             val days = current.chartRange.days
             val statsDef = async { repository.getStats(days) }
             val notifDef = async { repository.getNotifications() }
-            val ordersDef = async { repository.getOrders(status = current.orderFilter?.apiValue, limit = 100) }
+            val ordersDef = async { repository.getOrders(status = current.orderFilter?.apiValue, limit = current.ordersLimit) }
             val verifDef = if (current.currentTab == BottomTab.VERIFIKASI) {
                 async { repository.getOrders(status = current.verificationTabStatus.apiValue, limit = 100) }
             } else null
@@ -543,9 +551,11 @@ class PohAdminViewModel(
     // SCREEN 2: PESANAN
     // =========================================================================
     fun loadOrders(filter: OrderStatus? = _uiState.value.orderFilter) {
+        val current = _uiState.value
+        val targetLimit = if (filter == current.orderFilter) current.ordersLimit else 100
         viewModelScope.launch {
-            _uiState.update { it.copy(isOrdersLoading = true, orderFilter = filter) }
-            when (val res = repository.getOrders(status = filter?.apiValue, limit = 100)) {
+            _uiState.update { it.copy(isOrdersLoading = true, orderFilter = filter, ordersLimit = targetLimit) }
+            when (val res = repository.getOrders(status = filter?.apiValue, limit = targetLimit)) {
                 is ApiResult.Success -> _uiState.update {
                     it.copy(
                         isOrdersLoading = false,
@@ -555,6 +565,29 @@ class PohAdminViewModel(
                 }
                 is ApiResult.Error -> _uiState.update {
                     it.copy(isOrdersLoading = false, snackbarMessage = res.message)
+                }
+            }
+        }
+    }
+
+    fun loadMoreOrders() {
+        val current = _uiState.value
+        if (current.isLoadingMoreOrders || current.isOrdersLoading) return
+        val nextLimit = (current.ordersLimit + 100).coerceAtMost(500)
+        if (nextLimit <= current.ordersLimit) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingMoreOrders = true) }
+            when (val res = repository.getOrders(status = current.orderFilter?.apiValue, limit = nextLimit)) {
+                is ApiResult.Success -> _uiState.update {
+                    it.copy(
+                        isLoadingMoreOrders = false,
+                        orders = res.data.orders,
+                        orderCounts = res.data.counts,
+                        ordersLimit = nextLimit
+                    )
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(isLoadingMoreOrders = false, snackbarMessage = res.message)
                 }
             }
         }
@@ -652,11 +685,38 @@ class PohAdminViewModel(
                     it.copy(
                         isProductsLoading = false,
                         products = res.data.products,
-                        categories = res.data.categories
+                        categories = res.data.categories,
+                        productsPage = 1,
+                        hasMoreProducts = res.data.products.size >= 100
                     )
                 }
                 is ApiResult.Error -> _uiState.update {
                     it.copy(isProductsLoading = false, snackbarMessage = res.message)
+                }
+            }
+        }
+    }
+
+    fun loadMoreProducts() {
+        val current = _uiState.value
+        if (current.isLoadingMoreProducts || current.isProductsLoading || !current.hasMoreProducts) return
+        val nextPage = current.productsPage + 1
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingMoreProducts = true) }
+            when (val res = repository.getProducts(page = nextPage, limit = 100)) {
+                is ApiResult.Success -> _uiState.update { s ->
+                    val existingIds = s.products.mapTo(HashSet()) { it.id }
+                    val appended = res.data.products.filter { it.id !in existingIds }
+                    s.copy(
+                        isLoadingMoreProducts = false,
+                        products = s.products + appended,
+                        categories = if (res.data.categories.isNotEmpty()) res.data.categories else s.categories,
+                        productsPage = nextPage,
+                        hasMoreProducts = res.data.products.size >= 100
+                    )
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(isLoadingMoreProducts = false, snackbarMessage = res.message)
                 }
             }
         }
@@ -827,7 +887,7 @@ class PohAdminViewModel(
     fun loadChatHub() {
         viewModelScope.launch {
             _uiState.update { it.copy(isChatLoading = true) }
-            val sessionsDef = async { repository.getChatSessions() }
+            val sessionsDef = async { repository.getChatSessions(page = 1, limit = 100) }
             val faqsDef = async { repository.getFaqs() }
             val sugDef = async { repository.getFaqSuggestions() }
 
@@ -839,7 +899,11 @@ class PohAdminViewModel(
             _uiState.update { s ->
                 var next = s.copy(isChatLoading = false)
                 when (sessionsRes) {
-                    is ApiResult.Success -> next = next.copy(chatSessions = sessionsRes.data.sessions)
+                    is ApiResult.Success -> next = next.copy(
+                        chatSessions = sessionsRes.data.sessions,
+                        chatSessionsPage = 1,
+                        hasMoreChatSessions = sessionsRes.data.sessions.size >= 100
+                    )
                     is ApiResult.Error -> err = sessionsRes.message
                 }
                 when (faqsRes) {
@@ -852,6 +916,30 @@ class PohAdminViewModel(
                 }
                 if (err != null) next = next.copy(snackbarMessage = err)
                 next
+            }
+        }
+    }
+
+    fun loadMoreChatSessions() {
+        val current = _uiState.value
+        if (current.isLoadingMoreChats || current.isChatLoading || !current.hasMoreChatSessions) return
+        val nextPage = current.chatSessionsPage + 1
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingMoreChats = true) }
+            when (val res = repository.getChatSessions(page = nextPage, limit = 100)) {
+                is ApiResult.Success -> _uiState.update { s ->
+                    val existingIds = s.chatSessions.mapTo(HashSet()) { it.sessionId }
+                    val appended = res.data.sessions.filter { it.sessionId !in existingIds }
+                    s.copy(
+                        isLoadingMoreChats = false,
+                        chatSessions = s.chatSessions + appended,
+                        chatSessionsPage = nextPage,
+                        hasMoreChatSessions = res.data.sessions.size >= 100
+                    )
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(isLoadingMoreChats = false, snackbarMessage = res.message)
+                }
             }
         }
     }

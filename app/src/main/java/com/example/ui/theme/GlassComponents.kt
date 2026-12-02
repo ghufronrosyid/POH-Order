@@ -689,12 +689,15 @@ fun GlassTextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     leadingIcon: ImageVector? = null,
     supportingText: String? = null,
+    errorText: String? = null,
     tag: String = ""
 ) {
+    val hasError = !errorText.isNullOrBlank()
     Column(modifier = modifier) {
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
+            isError = hasError,
             label = {
                 Text(
                     text = label,
@@ -719,7 +722,7 @@ fun GlassTextField(
                     Icon(
                         imageVector = leadingIcon,
                         contentDescription = null,
-                        tint = PohMint,
+                        tint = if (hasError) PohDanger else PohMint,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -729,22 +732,34 @@ fun GlassTextField(
             keyboardOptions = keyboardOptions,
             shape = RoundedCornerShape(16.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = PohMint,
-                unfocusedBorderColor = PohBorderGlass,
+                focusedBorderColor = if (hasError) PohDanger else PohMint,
+                unfocusedBorderColor = if (hasError) PohDanger.copy(alpha = 0.78f) else PohBorderGlass,
+                errorBorderColor = PohDanger,
                 focusedContainerColor = PohInputBgFocused,
                 unfocusedContainerColor = PohInputBgUnfocused,
-                focusedLabelColor = PohMint,
-                unfocusedLabelColor = PohTextSecondary,
+                errorContainerColor = PohInputBgUnfocused,
+                focusedLabelColor = if (hasError) PohDanger else PohMint,
+                unfocusedLabelColor = if (hasError) PohDanger else PohTextSecondary,
+                errorLabelColor = PohDanger,
                 focusedTextColor = PohTextPrimary,
                 unfocusedTextColor = PohTextPrimary,
-                cursorColor = PohMint
+                errorTextColor = PohTextPrimary,
+                cursorColor = if (hasError) PohDanger else PohMint
             ),
             textStyle = MaterialTheme.typography.bodyMedium,
             modifier = Modifier
                 .fillMaxWidth()
                 .then(if (tag.isNotEmpty()) Modifier.testTag(tag) else Modifier)
         )
-        if (!supportingText.isNullOrBlank()) {
+        if (hasError) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = errorText.orEmpty(),
+                style = MaterialTheme.typography.bodySmall,
+                color = PohDanger,
+                modifier = Modifier.padding(start = 6.dp)
+            )
+        } else if (!supportingText.isNullOrBlank()) {
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = supportingText,

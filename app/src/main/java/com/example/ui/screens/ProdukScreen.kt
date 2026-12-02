@@ -103,6 +103,13 @@ import com.example.ui.theme.formatRupiah
 import com.example.ui.theme.rememberIsListScrolled
 import com.example.viewmodel.PohAdminUiState
 
+private enum class ProductStockFilter(val label: String) {
+    ALL("Semua Status"),
+    LOW_STOCK("Stok Menipis"),
+    OUT_OF_STOCK("Stok Habis"),
+    INACTIVE("Nonaktif")
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProdukScreen(
@@ -112,12 +119,14 @@ fun ProdukScreen(
     onDeleteProduct: (String) -> Unit,
     onToggleProductActive: (Product) -> Unit,
     onUpsertCategory: (String?, String) -> Unit,
-    onDeleteCategory: (String) -> Unit
+    onDeleteCategory: (String) -> Unit,
+    onLoadMoreProducts: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var segmentIdx by remember { mutableIntStateOf(0) }
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategoryId by remember { mutableStateOf<String?>(null) }
+    var selectedStockFilter by remember { mutableStateOf(ProductStockFilter.ALL) }
 
     var editingProduct by remember { mutableStateOf<Product?>(null) }
     var showProductSheet by remember { mutableStateOf(false) }
@@ -129,9 +138,15 @@ fun ProdukScreen(
 
     val filteredProducts = state.products.filter { prod ->
         val matchesCat = selectedCategoryId == null || prod.categoryId == selectedCategoryId
+        val matchesStock = when (selectedStockFilter) {
+            ProductStockFilter.ALL -> true
+            ProductStockFilter.LOW_STOCK -> prod.stock != null && prod.stock in 1..5
+            ProductStockFilter.OUT_OF_STOCK -> prod.stock != null && prod.stock <= 0
+            ProductStockFilter.INACTIVE -> !prod.isActive
+        }
         val q = searchQuery.trim()
         val matchesQ = q.isEmpty() || prod.name.contains(q, ignoreCase = true)
-        matchesCat && matchesQ
+        matchesCat && matchesStock && matchesQ
     }
 
     val listState = rememberLazyListState()
@@ -171,7 +186,7 @@ fun ProdukScreen(
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         item {
                             CategoryFilterPill(
-                                label = "Semua",
+                                label = "Semua Kategori",
                                 selected = selectedCategoryId == null,
                                 onClick = { selectedCategoryId = null }
                             )
@@ -181,6 +196,15 @@ fun ProdukScreen(
                                 label = cat.name,
                                 selected = selectedCategoryId == cat.id,
                                 onClick = { selectedCategoryId = cat.id }
+                            )
+                        }
+                    }
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(ProductStockFilter.entries) { filter ->
+                            CategoryFilterPill(
+                                label = filter.label,
+                                selected = selectedStockFilter == filter,
+                                onClick = { selectedStockFilter = filter }
                             )
                         }
                     }
@@ -194,7 +218,7 @@ fun ProdukScreen(
                     GlassEmptyState(
                         icon = PohIcons.Box,
                         title = "Produk Tidak Ditemukan",
-                        subtitle = "Tambahkan produk baru atau ubah kata kunci pencarian."
+                        subtitle = "Tambahkan produk baru atau ubah filter/pencarian."
                     )
                 }
             } else {
@@ -210,6 +234,19 @@ fun ProdukScreen(
                         onDelete = { deletingProduct = product },
                         onToggleActive = { onToggleProductActive(product) }
                     )
+                }
+                if (state.hasMoreProducts) {
+                    item {
+                        GlassOutlinedButton(
+                            text = if (state.isLoadingMoreProducts) "Memuat Produk..." else "Muat Produk Lainnya",
+                            icon = PohIcons.Refresh,
+                            tint = PohMint,
+                            enabled = !state.isLoadingMoreProducts,
+                            modifier = Modifier.fillMaxWidth(),
+                            tag = "load_more_products_button",
+                            onClick = onLoadMoreProducts
+                        )
+                    }
                 }
             }
         } else {
@@ -608,12 +645,24 @@ private fun ProductEditorSheet(
     onSave: (String, String?, Int, Int?, String?, Uri?, Boolean) -> Unit
 ) {
     var name by remember { mutableStateOf(product?.name ?: "") }
+    var nameTouched by remember { mutableStateOf(false) }
     var categoryId by remember { mutableStateOf(product?.categoryId) }
     var priceText by remember { mutableStateOf(product?.price?.toString() ?: "") }
+    var priceTouched by remember { mutableStateOf(false) }
     var stockText by remember { mutableStateOf(product?.stock?.toString() ?: "") }
     var description by remember { mutableStateOf(product?.description ?: "") }
     var pickedUri by remember { mutableStateOf<Uri?>(null) }
     var isActive by remember { mutableStateOf(product?.isActive ?: true) }
+
+    val nameError = if (nameTouched && name.trim().isEmpty()) "Nama produk wajib diisi" else null
+    val parsedPriceValue = priceText.toIntOrNull() ?: 0
+    val priceError = when {
+        priceTouched && priceText.isBlank() -> "Harga wajib diisi"
+        priceText.isNotBlank() && parsedPriceValue <= 0 -> "Harga harus > Rp 0"
+        else -> null
+    }
+    val parsedStockValue = stockText.trim().takeIf { it.isNotEmpty() }?.toIntOrNull()
+    val stockError = if (parsedStockValue != null && parsedStockValue > 1_000_000) "Maks 1.000.000" else null
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -689,9 +738,13 @@ private fun ProductEditorSheet(
 
             GlassTextField(
                 value = name,
-                onValueChange = { if (it.length <= 100) name = it },
+                onValueChange = {
+                    nameTouched = true
+                    if (it.length <= 100) name = it
+                },
                 label = "Nama Produk (maks 100)",
                 placeholder = "Masukkan nama produk",
+                errorText = nameError,
                 tag = "product_name_input"
             )
 
@@ -718,9 +771,13 @@ private fun ProductEditorSheet(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 GlassTextField(
                     value = priceText,
-                    onValueChange = { priceText = it.filter(Char::isDigit) },
+                    onValueChange = {
+                        priceTouched = true
+                        priceText = it.filter(Char::isDigit)
+                    },
                     label = "Harga (Rp)",
                     placeholder = "25000",
+                    errorText = priceError,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(1.1f),
                     tag = "product_price_input"
@@ -730,6 +787,7 @@ private fun ProductEditorSheet(
                     onValueChange = { stockText = it.filter(Char::isDigit).take(7) },
                     label = "Stok (kosong = bebas)",
                     placeholder = "Tak terbatas",
+                    errorText = stockError,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(0.9f),
                     tag = "product_stock_input"
@@ -785,6 +843,7 @@ private fun CategoryEditorDialog(
     onSave: (String) -> Unit
 ) {
     var name by remember { mutableStateOf(category?.name ?: "") }
+    var nameTouched by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -795,9 +854,13 @@ private fun CategoryEditorDialog(
         text = {
             GlassTextField(
                 value = name,
-                onValueChange = { if (it.length <= 50) name = it },
+                onValueChange = {
+                    nameTouched = true
+                    if (it.length <= 50) name = it
+                },
                 label = "Nama Kategori (maks 50)",
                 placeholder = "Contoh: Minuman Dingin",
+                errorText = if (nameTouched && name.isBlank()) "Nama kategori wajib diisi" else null,
                 tag = "category_name_input"
             )
         },

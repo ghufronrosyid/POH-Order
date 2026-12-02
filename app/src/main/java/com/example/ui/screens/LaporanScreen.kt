@@ -59,7 +59,10 @@ import com.example.ui.theme.GlassInnerBox
 import com.example.ui.theme.GlassOutlinedButton
 import com.example.ui.theme.GlassPrimaryButton
 import com.example.ui.theme.GlassPullToRefresh
+import com.example.util.PohAdminUtils
 import com.example.util.PohPrintHelper
+import androidx.core.content.FileProvider
+import java.io.File
 import com.example.ui.theme.MonoMetricLarge
 import com.example.ui.theme.MonoMetricSmall
 import com.example.ui.theme.PohBorderGlass
@@ -473,29 +476,76 @@ fun LaporanScreen(
                 }
             },
             confirmButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlassOutlinedButton(
-                        text = "Bagikan",
-                        icon = PohIcons.Send,
-                        tint = PohMint,
-                        tag = "share_report_text_button",
-                        onClick = {
-                            showPrintDialog = false
-                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_SUBJECT, "Laporan Penjualan ${state.displayStoreName}")
-                                putExtra(Intent.EXTRA_TEXT, reportText)
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        GlassOutlinedButton(
+                            text = "Bagikan",
+                            icon = PohIcons.Send,
+                            tint = PohMint,
+                            modifier = Modifier.weight(1f),
+                            tag = "share_report_text_button",
+                            onClick = {
+                                showPrintDialog = false
+                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_SUBJECT, "Laporan Penjualan ${state.displayStoreName}")
+                                    putExtra(Intent.EXTRA_TEXT, reportText)
+                                }
+                                runCatching {
+                                    context.startActivity(Intent.createChooser(sendIntent, "Bagikan Laporan"))
+                                }.onFailure {
+                                    onShowMessage("Gagal membuka menu bagikan")
+                                }
                             }
-                            runCatching {
-                                context.startActivity(Intent.createChooser(sendIntent, "Bagikan Laporan"))
-                            }.onFailure {
-                                onShowMessage("Gagal membuka menu bagikan")
+                        )
+                        GlassOutlinedButton(
+                            text = "Export CSV",
+                            icon = PohIcons.Download,
+                            tint = PohTealAccent,
+                            modifier = Modifier.weight(1f),
+                            tag = "export_report_csv_button",
+                            onClick = {
+                                showPrintDialog = false
+                                runCatching {
+                                    val csvContent = "\uFEFF" + PohAdminUtils.buildSalesReportCsv(
+                                        storeName = state.displayStoreName,
+                                        periodLabel = state.reportPeriod.label,
+                                        periodSubtitle = periodSubtitle,
+                                        laporan = laporan
+                                    )
+                                    val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
+                                    val safeSlug = state.tenantProfile.slug.ifBlank { "toko" }
+                                        .replace(Regex("[^a-zA-Z0-9_-]"), "_")
+                                    val file = File(exportDir, "Laporan_POH_${safeSlug}_${state.reportPeriod.apiRange}.csv")
+                                    file.writeText(csvContent, Charsets.UTF_8)
+                                    val uri = FileProvider.getUriForFile(
+                                        context,
+                                        "${context.packageName}.fileprovider",
+                                        file
+                                    )
+                                    val csvIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/csv"
+                                        putExtra(Intent.EXTRA_SUBJECT, "Laporan CSV ${state.displayStoreName} (${state.reportPeriod.label})")
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(Intent.createChooser(csvIntent, "Simpan / Bagikan CSV"))
+                                }.onFailure {
+                                    onShowMessage("Gagal mengekspor laporan CSV")
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
                     GlassPrimaryButton(
                         text = "Cetak / PDF",
                         icon = PohIcons.Printer,
+                        modifier = Modifier.fillMaxWidth(),
                         tag = "confirm_print_pdf_button",
                         onClick = {
                             showPrintDialog = false

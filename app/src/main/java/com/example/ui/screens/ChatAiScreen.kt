@@ -52,7 +52,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -109,7 +113,9 @@ fun ChatAiScreen(
     onToggleFaqActive: (Faq) -> Unit,
     onDeleteFaq: (String) -> Unit,
     onApproveSuggestion: (FaqSuggestion, String, String) -> Unit,
-    onRejectSuggestion: (String) -> Unit
+    onRejectSuggestion: (String) -> Unit,
+    onLoadMoreSessions: () -> Unit = {},
+    onShowMessage: (String) -> Unit = {}
 ) {
     val activeSession = state.chatSessions.find { it.sessionId == state.selectedChatSessionId }
 
@@ -139,7 +145,8 @@ fun ChatAiScreen(
                 messages = state.activeChatMessages,
                 isLoading = state.isChatMessagesLoading,
                 onBack = onCloseSession,
-                onDelete = { onDeleteSession(sessionTarget.sessionId) }
+                onDelete = { onDeleteSession(sessionTarget.sessionId) },
+                onShowMessage = onShowMessage
             )
         } else {
             val listState = rememberLazyListState()
@@ -190,6 +197,19 @@ fun ChatAiScreen(
                             onClick = { onOpenSession(session.sessionId) },
                             onDeleteClick = { deletingSession = session }
                         )
+                    }
+                    if (state.hasMoreChatSessions) {
+                        item {
+                            GlassOutlinedButton(
+                                text = if (state.isLoadingMoreChats) "Memuat Sesi..." else "Muat Sesi Lainnya",
+                                icon = PohIcons.Refresh,
+                                tint = PohMint,
+                                enabled = !state.isLoadingMoreChats,
+                                modifier = Modifier.fillMaxWidth(),
+                                tag = "load_more_chats_button",
+                                onClick = onLoadMoreSessions
+                            )
+                        }
                     }
                 }
             }
@@ -410,9 +430,12 @@ private fun ChatSessionDetailView(
     messages: List<ChatMessage>,
     isLoading: Boolean,
     onBack: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onShowMessage: (String) -> Unit
 ) {
     BackHandler(onBack = onBack)
+    val clipboardManager = LocalClipboardManager.current
+    val haptic = LocalHapticFeedback.current
     val detailListState = rememberLazyListState()
     val detailScrolled by rememberIsListScrolled(detailListState)
 
@@ -493,15 +516,32 @@ private fun ChatSessionDetailView(
             isScrolled = detailScrolled,
             modifier = Modifier.align(Alignment.TopCenter),
             trailing = {
-                Surface(
-                    onClick = onDelete,
-                    shape = CircleShape,
-                    color = PohDangerBg,
-                    border = BorderStroke(1.dp, PohDanger.copy(alpha = 0.4f)),
-                    modifier = Modifier.size(42.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(PohIcons.Trash, contentDescription = "Hapus sesi chat", tint = PohDanger, modifier = Modifier.size(18.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        onClick = {
+                            clipboardManager.setText(AnnotatedString(session.sessionId))
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onShowMessage("ID sesi chat disalin")
+                        },
+                        shape = CircleShape,
+                        color = PohTealPrimary.copy(alpha = 0.22f),
+                        border = BorderStroke(1.dp, PohMint.copy(alpha = 0.35f)),
+                        modifier = Modifier.size(42.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(PohIcons.Copy, contentDescription = "Salin ID sesi", tint = PohMint, modifier = Modifier.size(17.dp))
+                        }
+                    }
+                    Surface(
+                        onClick = onDelete,
+                        shape = CircleShape,
+                        color = PohDangerBg,
+                        border = BorderStroke(1.dp, PohDanger.copy(alpha = 0.4f)),
+                        modifier = Modifier.size(42.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(PohIcons.Trash, contentDescription = "Hapus sesi chat", tint = PohDanger, modifier = Modifier.size(18.dp))
+                        }
                     }
                 }
             }

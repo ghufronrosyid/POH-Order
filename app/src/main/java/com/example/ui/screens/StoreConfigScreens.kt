@@ -52,11 +52,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.model.BankAccount
@@ -92,6 +97,7 @@ import com.example.ui.theme.PohTextSecondary
 import com.example.ui.theme.PohTopBarClearance
 import com.example.ui.theme.SubScreenTopBar
 import com.example.ui.theme.rememberIsListScrolled
+import com.example.util.PohAdminUtils
 import com.example.viewmodel.PohAdminUiState
 
 // ============================================================================
@@ -101,16 +107,21 @@ import com.example.viewmodel.PohAdminUiState
 fun ProfilTokoScreen(
     state: PohAdminUiState,
     onBack: () -> Unit,
-    onSave: (Context, String, String, String, Uri?) -> Unit
+    onSave: (Context, String, String, String, Uri?) -> Unit,
+    onShowMessage: (String) -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
+    val haptic = LocalHapticFeedback.current
     val p = state.tenantProfile
 
     var name by remember(p) { mutableStateOf(p.name) }
+    var nameTouched by remember(p) { mutableStateOf(false) }
     var phone by remember(p) { mutableStateOf(p.phone.orEmpty()) }
     var address by remember(p) { mutableStateOf(p.address.orEmpty()) }
     var localLogoUri by remember(p) { mutableStateOf<Uri?>(null) }
+    val storefrontUrl = PohAdminUtils.buildStorefrontUrl(p.slug)
 
     val logoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -171,6 +182,46 @@ fun ProfilTokoScreen(
                             )
                         }
                     )
+
+                    if (storefrontUrl != null) {
+                        GlassInnerBox(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Link Storefront Toko",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = PohTextSecondary
+                                    )
+                                    Text(
+                                        text = storefrontUrl,
+                                        style = MonoMetricSmall,
+                                        color = PohMint,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Surface(
+                                    onClick = {
+                                        clipboardManager.setText(AnnotatedString(storefrontUrl))
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onShowMessage("Link storefront disalin")
+                                    },
+                                    shape = CircleShape,
+                                    color = PohTealPrimary.copy(alpha = 0.22f),
+                                    border = BorderStroke(1.dp, PohMint.copy(alpha = 0.35f)),
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(PohIcons.Copy, contentDescription = "Salin link storefront", tint = PohMint, modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -180,9 +231,13 @@ fun ProfilTokoScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     GlassTextField(
                         value = name,
-                        onValueChange = { if (it.length <= 100) name = it },
+                        onValueChange = {
+                            nameTouched = true
+                            if (it.length <= 100) name = it
+                        },
                         label = "Nama Toko (maks 100)",
                         leadingIcon = PohIcons.Store,
+                        errorText = if (nameTouched && name.isBlank()) "Nama toko wajib diisi" else null,
                         tag = "store_name_input"
                     )
                     GlassTextField(
@@ -242,10 +297,13 @@ fun PembayaranScreen(
     state: PohAdminUiState,
     onBack: () -> Unit,
     onSavePaymentSettings: (PaymentSettings, String) -> Unit,
-    onUploadQris: (Context, Uri) -> Unit
+    onUploadQris: (Context, Uri) -> Unit,
+    onShowMessage: (String) -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
+    val haptic = LocalHapticFeedback.current
     val config = state.paymentSettings
 
     var editingIndex by remember { mutableStateOf<Int?>(null) }
@@ -424,7 +482,22 @@ fun PembayaranScreen(
                                                     color = PohTextSecondary
                                                 )
                                             }
-                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Surface(
+                                                    onClick = {
+                                                        clipboardManager.setText(AnnotatedString(bank.number))
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        onShowMessage("Nomor rekening ${bank.bank} disalin")
+                                                    },
+                                                    shape = CircleShape,
+                                                    color = PohTealAccent.copy(alpha = 0.16f),
+                                                    border = BorderStroke(1.dp, PohTealAccent.copy(alpha = 0.35f)),
+                                                    modifier = Modifier.size(40.dp)
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Icon(PohIcons.Copy, contentDescription = "Salin nomor rekening", tint = PohTealAccent, modifier = Modifier.size(16.dp))
+                                                    }
+                                                }
                                                 Surface(
                                                     onClick = {
                                                         editingIndex = index
@@ -433,10 +506,10 @@ fun PembayaranScreen(
                                                     shape = CircleShape,
                                                     color = PohTealPrimary.copy(alpha = 0.22f),
                                                     border = BorderStroke(1.dp, PohMint.copy(alpha = 0.35f)),
-                                                    modifier = Modifier.size(42.dp)
+                                                    modifier = Modifier.size(40.dp)
                                                 ) {
                                                     Box(contentAlignment = Alignment.Center) {
-                                                        Icon(PohIcons.Edit, contentDescription = "Edit rekening", tint = PohMint, modifier = Modifier.size(17.dp))
+                                                        Icon(PohIcons.Edit, contentDescription = "Edit rekening", tint = PohMint, modifier = Modifier.size(16.dp))
                                                     }
                                                 }
                                                 Surface(
@@ -450,10 +523,10 @@ fun PembayaranScreen(
                                                     shape = CircleShape,
                                                     color = PohDangerBg,
                                                     border = BorderStroke(1.dp, PohDanger.copy(alpha = 0.35f)),
-                                                    modifier = Modifier.size(42.dp)
+                                                    modifier = Modifier.size(40.dp)
                                                 ) {
                                                     Box(contentAlignment = Alignment.Center) {
-                                                        Icon(PohIcons.Trash, contentDescription = "Hapus rekening", tint = PohDanger, modifier = Modifier.size(17.dp))
+                                                        Icon(PohIcons.Trash, contentDescription = "Hapus rekening", tint = PohDanger, modifier = Modifier.size(16.dp))
                                                     }
                                                 }
                                             }
@@ -596,8 +669,11 @@ private fun BankAccountEditorDialog(
     onSave: (String, String, String) -> Unit
 ) {
     var bankName by remember { mutableStateOf(bank?.bank ?: "") }
+    var bankTouched by remember { mutableStateOf(false) }
     var number by remember { mutableStateOf(bank?.number ?: "") }
+    var numberTouched by remember { mutableStateOf(false) }
     var holder by remember { mutableStateOf(bank?.holder ?: "") }
+    var holderTouched by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -612,20 +688,32 @@ private fun BankAccountEditorDialog(
             ) {
                 GlassTextField(
                     value = bankName,
-                    onValueChange = { bankName = it },
+                    onValueChange = {
+                        bankTouched = true
+                        bankName = it
+                    },
                     label = "Nama Bank",
-                    placeholder = "BCA / Mandiri / BRI / BNI"
+                    placeholder = "BCA / Mandiri / BRI / BNI",
+                    errorText = if (bankTouched && bankName.isBlank()) "Nama bank wajib diisi" else null
                 )
                 GlassTextField(
                     value = number,
-                    onValueChange = { number = it.filter(Char::isDigit) },
+                    onValueChange = {
+                        numberTouched = true
+                        number = it.filter(Char::isDigit)
+                    },
                     label = "Nomor Rekening",
+                    errorText = if (numberTouched && number.length < 4) "Nomor rekening minimal 4 digit" else null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                 )
                 GlassTextField(
                     value = holder,
-                    onValueChange = { holder = it },
-                    label = "Atas Nama"
+                    onValueChange = {
+                        holderTouched = true
+                        holder = it
+                    },
+                    label = "Atas Nama",
+                    errorText = if (holderTouched && holder.isBlank()) "Nama pemilik rekening wajib diisi" else null
                 )
             }
         },
@@ -633,7 +721,7 @@ private fun BankAccountEditorDialog(
             GlassPrimaryButton(
                 text = "Simpan",
                 icon = PohIcons.Check,
-                enabled = bankName.isNotBlank() && number.isNotBlank() && holder.isNotBlank(),
+                enabled = bankName.isNotBlank() && number.length >= 4 && holder.isNotBlank(),
                 onClick = { onSave(bankName, number, holder) }
             )
         },

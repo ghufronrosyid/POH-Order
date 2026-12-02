@@ -111,6 +111,7 @@ import com.example.ui.theme.formatRupiah
 import com.example.ui.theme.rememberIsListScrolled
 import com.example.util.CoordinateParser
 import com.example.util.OrderAlertNotifier
+import com.example.util.PohAdminUtils
 import com.example.viewmodel.PohAdminUiState
 import java.util.Locale
 
@@ -198,6 +199,18 @@ fun PengaturanScreen(
     }
 
     val parsedRadius: Double? = radiusText.trim().takeIf { it.isNotEmpty() }?.toDoubleOrNull()
+    val openTimeError = if (!PohAdminUtils.isValidTimeHhMm(openTime)) "Format HH:MM (mis. 08:00)" else null
+    val closeTimeError = if (!PohAdminUtils.isValidTimeHhMm(closeTime)) "Format HH:MM (mis. 22:00)" else null
+    val parsedLatVal = latInput.trim().toDoubleOrNull()
+    val parsedLngVal = lngInput.trim().toDoubleOrNull()
+    val latError = if (latInput.isNotBlank() && (parsedLatVal == null || parsedLatVal !in -90.0..90.0)) "Harus -90 s/d 90" else null
+    val lngError = if (lngInput.isNotBlank() && (parsedLngVal == null || parsedLngVal !in -180.0..180.0)) "Harus -180 s/d 180" else null
+    val radiusError = when {
+        radiusText.isBlank() -> null
+        parsedRadius == null -> "Masukkan angka valid"
+        parsedRadius <= 0.0 || parsedRadius > 200.0 -> "Harus antara 0.1 – 200 km"
+        else -> null
+    }
     val displayLat = lat ?: -6.2088
     val displayLng = lng ?: 106.8456
 
@@ -271,6 +284,7 @@ fun PengaturanScreen(
                         onValueChange = { if (it.length <= 5) openTime = it },
                         label = "Jam Buka",
                         placeholder = "08:00",
+                        errorText = openTimeError,
                         modifier = Modifier.weight(1f),
                         tag = "open_time_input"
                     )
@@ -279,6 +293,7 @@ fun PengaturanScreen(
                         onValueChange = { if (it.length <= 5) closeTime = it },
                         label = "Jam Tutup",
                         placeholder = "22:00",
+                        errorText = closeTimeError,
                         modifier = Modifier.weight(1f),
                         tag = "close_time_input"
                     )
@@ -457,6 +472,7 @@ fun PengaturanScreen(
                         },
                         label = "Latitude",
                         placeholder = "-6.208800",
+                        errorText = latError,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1f),
                         tag = "store_lat_input"
@@ -475,6 +491,7 @@ fun PengaturanScreen(
                         },
                         label = "Longitude",
                         placeholder = "106.845600",
+                        errorText = lngError,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1f),
                         tag = "store_lng_input"
@@ -488,6 +505,7 @@ fun PengaturanScreen(
                     },
                     label = "Radius Antar Maksimal (km, 0.1–200)",
                     placeholder = "Kosongkan = tanpa batas",
+                    errorText = radiusError,
                     supportingText = if (parsedRadius == null) {
                         "Kosong = Tanpa batas jarak pengiriman"
                     } else {

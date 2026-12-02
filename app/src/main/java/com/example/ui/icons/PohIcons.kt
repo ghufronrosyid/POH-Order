@@ -995,4 +995,65 @@ object PohIcons {
             }
         }
     }
+
+    val Copy: ImageVector by lazy {
+        strokeIcon("Copy") {
+            strokePath {
+                moveTo(9f, 9f)
+                horizontalLineTo(19f)
+                arcTo(2f, 2f, 0f, false, true, 21f, 11f)
+                verticalLineTo(19f)
+                arcTo(2f, 2f, 0f, false, true, 19f, 21f)
+                horizontalLineTo(11f)
+                arcTo(2f, 2f, 0f, false, true, 9f, 19f)
+                close()
+                moveTo(5f, 15f)
+                horizontalLineTo(4f)
+                arcTo(1.5f, 1.5f, 0f, false, true, 2.5f, 13.5f)
+                verticalLineTo(5f)
+                arcTo(2f, 2f, 0f, false, true, 4.5f, 3f)
+                horizontalLineTo(13f)
+                arcTo(1.5f, 1.5f, 0f, false, true, 14.5f, 4.5f)
+                verticalLineTo(5.5f)
+            }
+        }
+    }
+
+    val Share: ImageVector by lazy {
+        strokeIcon("Share") {
+            strokePath {
+                moveTo(18f, 3.5f)
+                arcTo(2.5f, 2.5f, 0f, true, false, 18f, 8.5f)
+                arcTo(2.5f, 2.5f, 0f, true, false, 18f, 3.5f)
+                moveTo(6f, 9.5f)
+                arcTo(2.5f, 2.5f, 0f, true, false, 6f, 14.5f)
+                arcTo(2.5f, 2.5f, 0f, true, false, 6f, 9.5f)
+                moveTo(18f, 15.5f)
+                arcTo(2.5f, 2.5f, 0f, true, false, 18f, 20.5f)
+                arcTo(2.5f, 2.5f, 0f, true, false, 18f, 15.5f)
+                moveTo(8.2f, 13.2f)
+                lineTo(15.8f, 17f)
+                moveTo(15.8f, 7f)
+                lineTo(8.2f, 10.8f)
+            }
+        }
+    }
+
+    val Download: ImageVector by lazy {
+        strokeIcon("Download") {
+            strokePath {
+                moveTo(12f, 3.5f)
+                verticalLineTo(15f)
+                moveTo(7.5f, 10.5f)
+                lineTo(12f, 15f)
+                lineTo(16.5f, 10.5f)
+                moveTo(4f, 16.5f)
+                verticalLineTo(19f)
+                arcTo(1.5f, 1.5f, 0f, false, false, 5.5f, 20.5f)
+                horizontalLineTo(18.5f)
+                arcTo(1.5f, 1.5f, 0f, false, false, 20f, 19f)
+                verticalLineTo(16.5f)
+            }
+        }
+    }
 }
