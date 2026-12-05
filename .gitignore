@@ -1,3 +1,6 @@
+# Release APKs live in GitHub Releases
+apk/
+
 *.iml
 .gradle
 .kotlin
