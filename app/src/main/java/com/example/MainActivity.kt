@@ -585,7 +585,8 @@ private fun MainScreenContent(
                     state = state,
                     onBack = viewModel::backToMoreMenu,
                     onRefresh = viewModel::loadBilling,
-                    onUploadProof = viewModel::uploadBillingProof
+                    onUploadProof = viewModel::uploadBillingProof,
+                    onShowMessage = viewModel::showMessage
                 )
             }
         }

@@ -118,7 +118,9 @@ fun LainnyaMenuScreen(
     var showPasswordDialog by remember { mutableStateOf(false) }
 
     val unpaidInvoices = state.billing.invoices.count { it.statusEnum == InvoiceStatus.BELUM_LUNAS }
-    val totalUnpaid = state.billing.invoices.filter { it.statusEnum == InvoiceStatus.BELUM_LUNAS }.sumOf { it.amount.toLong() }
+    // Konsisten dengan layar Tagihan: hanya tagihan bulanan (Langganan)
+    // yang dihitung — tagihan SETUP tidak ditampilkan di menu Tagihan.
+    val totalUnpaid = state.billing.invoices.filter { it.kind != "SETUP" && it.statusEnum == InvoiceStatus.BELUM_LUNAS }.sumOf { it.amount.toLong() }
     val monthlyFee = if (state.billing.monthlyFee > 0) state.billing.monthlyFee else state.billing.tenant.monthlyFee
     val logoUrl = resolvePohImageUrl(state.tenantProfile.logoUrl)
     val storefrontUrl = PohAdminUtils.buildStorefrontUrl(state.tenantProfile.slug)

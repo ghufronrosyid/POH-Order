@@ -58,8 +58,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -758,11 +762,14 @@ fun TagihanScreen(
     state: PohAdminUiState,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
-    onUploadProof: (Context, String, Uri) -> Unit
+    onUploadProof: (Context, String, Uri) -> Unit,
+    onShowMessage: (String) -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
     val billing = state.billing
+    val clipboardManager = LocalClipboardManager.current
+    val haptic = LocalHapticFeedback.current
 
     var pendingInvoiceId by remember { mutableStateOf<String?>(null) }
     var zoomPreview by remember { mutableStateOf<Triple<String, String, ProofResult?>?>(null) }
@@ -777,7 +784,11 @@ fun TagihanScreen(
         pendingInvoiceId = null
     }
 
-    val totalUnpaid = billing.invoices
+    // Hanya tagihan bulanan (Langganan) yang ditampilkan — tagihan SETUP
+    // tidak perlu tampil di menu ini.
+    val monthlyInvoices = billing.invoices.filter { it.kind != "SETUP" }
+
+    val totalUnpaid = monthlyInvoices
         .filter { it.statusEnum == InvoiceStatus.BELUM_LUNAS }
         .sumOf { it.amount.toLong() }
 
@@ -882,12 +893,33 @@ fun TagihanScreen(
                                             color = PohMint
                                         )
                                         if (!method.accountNumber.isNullOrBlank()) {
-                                            Text(
-                                                text = "${method.bankName.orEmpty()} ${method.accountNumber}".trim(),
-                                                style = MonoMetricSmall,
-                                                color = PohTextPrimary,
-                                                fontWeight = FontWeight.Bold
-                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Text(
+                                                    text = "${method.bankName.orEmpty()} ${method.accountNumber}".trim(),
+                                                    style = MonoMetricSmall,
+                                                    color = PohTextPrimary,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                Surface(
+                                                    onClick = {
+                                                        clipboardManager.setText(AnnotatedString(method.accountNumber))
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        onShowMessage("Nomor rekening disalin")
+                                                    },
+                                                    shape = CircleShape,
+                                                    color = PohTealAccent.copy(alpha = 0.16f),
+                                                    border = BorderStroke(1.dp, PohTealAccent.copy(alpha = 0.35f)),
+                                                    modifier = Modifier.size(32.dp)
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Icon(PohIcons.Copy, contentDescription = "Salin nomor rekening", tint = PohTealAccent, modifier = Modifier.size(14.dp))
+                                                    }
+                                                }
+                                            }
                                         }
                                         if (!method.accountHolder.isNullOrBlank()) {
                                             Text("a.n. ${method.accountHolder}", style = MaterialTheme.typography.bodySmall, color = PohTextSecondary)
@@ -918,16 +950,16 @@ fun TagihanScreen(
             }
         }
 
-        if (billing.invoices.isEmpty() && !state.isBillingLoading) {
+        if (monthlyInvoices.isEmpty() && !state.isBillingLoading) {
             item {
                 GlassEmptyState(
                     icon = PohIcons.Money,
                     title = "Belum Ada Tagihan",
-                    subtitle = "Tagihan setup dan langganan bulanan akan tampil di sini."
+                    subtitle = "Tagihan langganan bulanan akan tampil di sini."
                 )
             }
         } else {
-            items(billing.invoices, key = { it.id }) { invoice ->
+            items(monthlyInvoices, key = { it.id }) { invoice ->
                 BillingInvoiceCard(
                     invoice = invoice,
                     isMutating = state.isMutating,
@@ -1006,23 +1038,16 @@ private fun BillingInvoiceCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                StatusPill(
-                    text = if (invoice.kind == "SETUP") "Setup" else "Langganan",
-                    color = PohMint
-                )
-                Text(
-                    text = invoice.period,
-                    style = MonoMetricSmall,
-                    color = PohTextMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            // Semua tagihan di layar ini adalah bulanan — pill jenis tidak
+            // perlu lagi (dulu: "Setup" vs "Langganan").
+            Text(
+                text = invoice.period,
+                style = MonoMetricSmall,
+                color = PohTextMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
             Spacer(modifier = Modifier.width(8.dp))
             StatusPill(
                 text = st.label,
@@ -1034,7 +1059,7 @@ private fun BillingInvoiceCard(
 
         Spacer(modifier = Modifier.height(10.dp))
         Text(
-            text = invoice.periodLabel ?: if (invoice.kind == "SETUP") "Biaya Setup Awal" else "Langganan ${invoice.period}",
+            text = invoice.periodLabel ?: "Langganan ${invoice.period}",
             style = MaterialTheme.typography.titleMedium,
             color = PohTextPrimary
         )
