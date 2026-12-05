@@ -11,8 +11,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Restore google-services.json
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
 
-      - uses: actions/setup-java@v4
+    - uses: actions/se
         with:
           distribution: temurin
           java-version: 17
@@ -45,6 +49,10 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      - name: Restore google-services.json
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
 
       - uses: actions/setup-java@v4
         with:
