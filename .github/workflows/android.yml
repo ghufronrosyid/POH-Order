@@ -60,8 +60,11 @@ jobs:
           base64 -d debug.keystore.enc.b64 > debug.keystore.enc
           openssl enc -d -aes-256-cbc -pbkdf2 -in debug.keystore.enc -out debug.keystore -pass pass:"${{ secrets.DEBUG_KEYSTORE_PASSPHRASE }}"
 
+      - name: Verify restored keystore
+        run: openssl pkcs12 -in debug.keystore -nokeys -passin pass:android 2>/dev/null | openssl x509 -noout -fingerprint -sha256
+        
       - name: Build debug APK
-        run: gradle assembleDebug
+        run: gradle assembleDebug --no-build-cache
 
       - name: Rename APK
         run: cp app/build/outputs/apk/debug/app-debug.apk poh-order-admin-${{ github.ref_name }}.apk
