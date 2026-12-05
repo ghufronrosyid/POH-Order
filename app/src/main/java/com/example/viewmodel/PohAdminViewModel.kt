@@ -333,9 +333,10 @@ class PohAdminViewModel(
         }
     }
 
-    fun logout() {
+    fun logout(context: Context) {
         viewModelScope.launch {
             _uiState.update { it.copy(isMutating = true) }
+            PohFcmManager.unregisterTokenBeforeLogout(context)
             repository.logout()
             lastKnownTodayCount = null
             lastKnownPendingVerif = null

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -101,7 +102,7 @@ fun LainnyaMenuScreen(
     onNavigate: (MoreScreen) -> Unit,
     onChangePassword: (String, String, () -> Unit) -> Unit,
     onReplayIntro: () -> Unit,
-    onLogout: () -> Unit,
+    onLogout: (Context) -> Unit,
     onShowMessage: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -428,7 +429,7 @@ fun LainnyaMenuScreen(
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
                         showLogoutDialog = false
-                        onLogout()
+                        onLogout(context)
                     }
                 )
             }
