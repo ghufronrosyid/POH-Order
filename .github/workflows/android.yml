@@ -62,7 +62,7 @@ jobs:
 
       - name: Verify restored keystore
         run: openssl pkcs12 -in debug.keystore -nokeys -passin pass:android 2>/dev/null | openssl x509 -noout -fingerprint -sha256
-          - name: Signing report
+      - name: Signing report
         run: gradle :app:signingReport
       - name: Build debug APK
         run: gradle assembleDebug --no-build-cache
