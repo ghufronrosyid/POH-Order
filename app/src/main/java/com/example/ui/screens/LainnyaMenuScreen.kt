@@ -54,6 +54,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.BuildConfig
 import com.example.data.model.InvoiceStatus
 import com.example.data.model.MoreScreen
 import com.example.data.model.resolvePohImageUrl
@@ -103,7 +104,9 @@ fun LainnyaMenuScreen(
     onChangePassword: (String, String, () -> Unit) -> Unit,
     onReplayIntro: () -> Unit,
     onLogout: (Context) -> Unit,
-    onShowMessage: (String) -> Unit = {}
+    onShowMessage: (String) -> Unit = {},
+    isCheckingUpdate: Boolean = false,
+    onCheckForUpdate: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
@@ -340,6 +343,20 @@ fun LainnyaMenuScreen(
                     accent = PohMint,
                     tag = "menu_replay_intro",
                     onClick = onReplayIntro
+                )
+                MoreMenuRow(
+                    title = "Periksa Pembaruan",
+                    subtitle = if (isCheckingUpdate) {
+                        "Memeriksa versi terbaru..."
+                    } else {
+                        "Versi terinstal v${BuildConfig.VERSION_NAME} • Cek rilis terbaru"
+                    },
+                    icon = PohIcons.Refresh,
+                    accent = PohTealAccent,
+                    badge = if (isCheckingUpdate) "Memeriksa" else "v${BuildConfig.VERSION_NAME}",
+                    badgeColor = PohTealAccent,
+                    tag = "menu_check_update",
+                    onClick = { if (!isCheckingUpdate) onCheckForUpdate() }
                 )
             }
         }

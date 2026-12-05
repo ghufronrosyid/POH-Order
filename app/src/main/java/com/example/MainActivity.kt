@@ -90,6 +90,7 @@ import com.example.util.NetworkMonitor
 import com.example.util.OrderAlertNotifier
 import kotlinx.coroutines.delay
 import com.example.ui.icons.PohIcons
+import com.example.ui.screens.AppUpdateScreen
 import com.example.ui.screens.ChatAiScreen
 import com.example.ui.screens.LainnyaMenuScreen
 import com.example.ui.screens.LaporanScreen
@@ -122,6 +123,8 @@ import com.example.ui.theme.PohTextPrimary
 import com.example.ui.theme.PohTextSecondary
 import com.example.ui.theme.PohThemeState
 import com.example.ui.theme.pressScaleFeedback
+import com.example.updater.AppUpdaterManager
+import com.example.updater.ManualCheckOutcome
 import com.example.viewmodel.AuthStatus
 import com.example.viewmodel.PohAdminUiState
 import com.example.viewmodel.PohAdminViewModel
@@ -201,6 +204,7 @@ fun PohOrderAdminApp(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val isOnline by NetworkMonitor.isOnline.collectAsStateWithLifecycle()
+    val updateState by AppUpdaterManager.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -219,14 +223,15 @@ fun PohOrderAdminApp(
     }
 
     LaunchedEffect(state.authStatus, showSplash) {
-        if (state.authStatus == AuthStatus.AUTHENTICATED &&
-            !showSplash &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            !PohFcmManager.hasNotificationPermission(context) &&
-            !PohFcmManager.hasRequestedNotificationPermission(context)
-        ) {
-            PohFcmManager.markNotificationPermissionRequested(context)
-            fcmNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        if (state.authStatus == AuthStatus.AUTHENTICATED && !showSplash) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                !PohFcmManager.hasNotificationPermission(context) &&
+                !PohFcmManager.hasRequestedNotificationPermission(context)
+            ) {
+                PohFcmManager.markNotificationPermissionRequested(context)
+                fcmNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            AppUpdaterManager.checkAutomaticallyOncePerColdStart(context)
         }
     }
 
@@ -359,7 +364,19 @@ fun PohOrderAdminApp(
                                         MainScreenContent(
                                             state = state,
                                             viewModel = viewModel,
-                                            onReplayIntro = { forceReplaySplash = true }
+                                            onReplayIntro = { forceReplaySplash = true },
+                                            isCheckingUpdate = updateState.isManualCheckRunning,
+                                            onCheckForUpdate = {
+                                                AppUpdaterManager.checkManually(context) { outcome ->
+                                                    when (outcome) {
+                                                        is ManualCheckOutcome.AlreadyUpToDate ->
+                                                            viewModel.showMessage("Aplikasi sudah versi terbaru (v${outcome.currentVersion})")
+                                                        is ManualCheckOutcome.Failed ->
+                                                            viewModel.showMessage(outcome.message)
+                                                        is ManualCheckOutcome.UpdateFound -> Unit
+                                                    }
+                                                }
+                                            }
                                         )
                                     }
                                 }
@@ -373,7 +390,19 @@ fun PohOrderAdminApp(
                                 MainScreenContent(
                                     state = state,
                                     viewModel = viewModel,
-                                    onReplayIntro = { forceReplaySplash = true }
+                                    onReplayIntro = { forceReplaySplash = true },
+                                    isCheckingUpdate = updateState.isManualCheckRunning,
+                                    onCheckForUpdate = {
+                                        AppUpdaterManager.checkManually(context) { outcome ->
+                                            when (outcome) {
+                                                is ManualCheckOutcome.AlreadyUpToDate ->
+                                                    viewModel.showMessage("Aplikasi sudah versi terbaru (v${outcome.currentVersion})")
+                                                is ManualCheckOutcome.Failed ->
+                                                    viewModel.showMessage(outcome.message)
+                                                is ManualCheckOutcome.UpdateFound -> Unit
+                                            }
+                                        }
+                                    }
                                 )
 
                                 FloatingPillBottomNav(
@@ -416,6 +445,14 @@ fun PohOrderAdminApp(
             ) { data ->
                 PohGlassToastBanner(snackbarData = data)
             }
+
+            // Blocking Fullscreen In-App Updater (shown strictly when a newer release exists)
+            if (updateState.isBlockingFullscreenVisible) {
+                AppUpdateScreen(
+                    updateState = updateState,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
     }
 }
@@ -424,7 +461,9 @@ fun PohOrderAdminApp(
 private fun MainScreenContent(
     state: PohAdminUiState,
     viewModel: PohAdminViewModel,
-    onReplayIntro: () -> Unit
+    onReplayIntro: () -> Unit,
+    isCheckingUpdate: Boolean,
+    onCheckForUpdate: () -> Unit
 ) {
     AnimatedContent(
         targetState = Pair(state.currentTab, state.currentMoreScreen),
@@ -498,7 +537,9 @@ private fun MainScreenContent(
                     onChangePassword = viewModel::changePassword,
                     onReplayIntro = onReplayIntro,
                     onLogout = viewModel::logout,
-                    onShowMessage = viewModel::showMessage
+                    onShowMessage = viewModel::showMessage,
+                    isCheckingUpdate = isCheckingUpdate,
+                    onCheckForUpdate = onCheckForUpdate
                 )
                 MoreScreen.PROFIL_TOKO -> ProfilTokoScreen(
                     state = state,
