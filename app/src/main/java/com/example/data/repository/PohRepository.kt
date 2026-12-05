@@ -12,6 +12,7 @@ import com.example.data.model.ChatSessionsResponse
 import com.example.data.model.CreateFaqRequest
 import com.example.data.model.CreateProductRequest
 import com.example.data.model.DashboardStatsResponse
+import com.example.data.model.DeviceTokenRequest
 import com.example.data.model.FaqSuggestionActionRequest
 import com.example.data.model.FaqSuggestionsResponse
 import com.example.data.model.FaqsListResponse
@@ -302,4 +303,8 @@ class PohOrderRepository(
 
     suspend fun markNotificationsRead(ids: List<String>): ApiResult<OkResponse> =
         safeCall { api.markNotificationsRead(MarkNotificationsReadRequest(ids = ids.take(100))) }
+
+    // --- Device token (FCM push notifications) ---
+    suspend fun registerDeviceToken(token: String, appVersion: String?): ApiResult<OkResponse> =
+        safeCall { api.registerDeviceToken(DeviceTokenRequest(token = token, appVersion = appVersion)) }
 }
