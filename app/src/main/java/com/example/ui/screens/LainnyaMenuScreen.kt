@@ -67,7 +67,9 @@ import com.example.ui.theme.GlassIconBadge
 import com.example.ui.theme.GlassInnerBox
 import com.example.ui.theme.GlassOutlinedButton
 import com.example.ui.theme.GlassPrimaryButton
+import com.example.ui.theme.MonoMetricLarge
 import com.example.ui.theme.MonoMetricSmall
+import com.example.ui.theme.formatRupiah
 import com.example.ui.theme.PohAlertTone
 import com.example.ui.theme.PohBorderGlass
 import com.example.ui.theme.PohBottomNavClearance
@@ -116,6 +118,8 @@ fun LainnyaMenuScreen(
     var showPasswordDialog by remember { mutableStateOf(false) }
 
     val unpaidInvoices = state.billing.invoices.count { it.statusEnum == InvoiceStatus.BELUM_LUNAS }
+    val totalUnpaid = state.billing.invoices.filter { it.statusEnum == InvoiceStatus.BELUM_LUNAS }.sumOf { it.amount.toLong() }
+    val monthlyFee = if (state.billing.monthlyFee > 0) state.billing.monthlyFee else state.billing.tenant.monthlyFee
     val logoUrl = resolvePohImageUrl(state.tenantProfile.logoUrl)
     val storefrontUrl = PohAdminUtils.buildStorefrontUrl(state.tenantProfile.slug)
     val listState = rememberLazyListState()
@@ -240,6 +244,68 @@ fun LainnyaMenuScreen(
                 }
             }
 
+        // Banner Langganan — status langganan tampil menonjol sebagai banner
+        // (bukan baris menu biasa): paket, status, biaya bulanan & tagihan belum lunas.
+        item {
+            GlassCard(
+                highlightBorder = totalUnpaid > 0 || state.billing.tenant.billingSuspended,
+                onClick = { onNavigate(MoreScreen.TAGIHAN) },
+                modifier = Modifier.testTag("banner_langganan")
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    GlassIconBadge(
+                        icon = PohIcons.Money,
+                        tint = if (totalUnpaid > 0) PohWarning else PohSuccess,
+                        bgColor = if (totalUnpaid > 0) PohWarning.copy(alpha = 0.16f) else PohSuccessBg,
+                        size = 48.dp,
+                        iconSize = 22.dp
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Langganan",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = PohTextPrimary
+                            )
+                            if (state.billing.tenant.packageName.isNotBlank()) {
+                                StatusPill(text = "Paket ${state.billing.tenant.packageName}", color = PohMint)
+                            }
+                            if (state.billing.tenant.status.isNotBlank()) {
+                                val stColor = when (state.billing.tenant.status) {
+                                    "ACTIVE" -> PohSuccess
+                                    "TRIAL" -> PohInfo
+                                    else -> PohDanger
+                                }
+                                StatusPill(text = state.billing.tenant.status, color = stColor)
+                            }
+                        }
+                        if (monthlyFee > 0) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "${formatRupiah(monthlyFee)} / bulan",
+                                style = MonoMetricLarge,
+                                color = if (totalUnpaid > 0) PohWarning else PohTextPrimary
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = if (totalUnpaid > 0) "$unpaidInvoices Belum Lunas • Total ${formatRupiah(totalUnpaid)}" else "Semua Tagihan Lunas",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (totalUnpaid > 0) PohWarning else PohSuccess
+                        )
+                    }
+                    Icon(PohIcons.ChevronRight, contentDescription = null, tint = PohMint, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+
         item {
             Text(
                 text = "KELOLA TOKO",
@@ -304,16 +370,6 @@ fun LainnyaMenuScreen(
                     accent = PohMint,
                     tag = "menu_pengaturan",
                     onClick = { onNavigate(MoreScreen.PENGATURAN) }
-                )
-                MoreMenuRow(
-                    title = "Tagihan & Langganan",
-                    subtitle = "Invoice setup, langganan bulanan & upload bukti bayar",
-                    icon = PohIcons.Money,
-                    accent = if (unpaidInvoices > 0) PohWarning else PohSuccess,
-                    badge = if (unpaidInvoices > 0) "$unpaidInvoices Belum Lunas" else null,
-                    badgeColor = PohWarning,
-                    tag = "menu_tagihan",
-                    onClick = { onNavigate(MoreScreen.TAGIHAN) }
                 )
             }
         }
