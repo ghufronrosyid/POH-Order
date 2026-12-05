@@ -251,6 +251,9 @@ fun LainnyaMenuScreen(
 
         // Banner Langganan — status langganan tampil menonjol sebagai banner
         // (bukan baris menu biasa): paket, status, biaya bulanan & tagihan belum lunas.
+        // Disembunyikan selama TRIAL (belum ada tagihan — banner "Semua Tagihan
+        // Lunas" menyesatkan); tampil otomatis saat trial habis (status ACTIVE).
+        if (state.billing.tenant.status != "TRIAL") {
         item {
             GlassCard(
                 highlightBorder = totalUnpaid > 0 || state.billing.tenant.billingSuspended,
@@ -309,6 +312,7 @@ fun LainnyaMenuScreen(
                     Icon(PohIcons.ChevronRight, contentDescription = null, tint = PohMint, modifier = Modifier.size(20.dp))
                 }
             }
+        }
         }
 
         item {
