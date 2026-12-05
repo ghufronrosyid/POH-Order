@@ -9,7 +9,7 @@ import kotlin.math.sinh
 import kotlin.math.tan
 
 /**
- * Pure Web Mercator (EPSG:3857) projection utilities for rendering real OpenStreetMap / CartoDB
+ * Pure Web Mercator (EPSG:3857) projection utilities for rendering real OpenStreetMap
  * slippy-tile minimaps and accurate metric delivery radius overlays without API keys.
  */
 object MapProjection {
@@ -66,10 +66,15 @@ object MapProjection {
     }
 
     fun tileUrl(zoom: Int, tileX: Int, tileY: Int, isDark: Boolean): String {
-        val subdomains = charArrayOf('a', 'b', 'c', 'd')
+        // OpenStreetMap standard tiles: no API key needed. CARTO basemaps
+        // (basemaps.cartocdn.com) now require an API key and return an
+        // "API KEY REQUIRED" placeholder tile without one — that is what
+        // the minimap showed. tile.openstreetmap.org has no @2x variant
+        // and no dark style, so the same light tiles are used for both
+        // themes; isDark is kept only so callers do not change.
+        val subdomains = charArrayOf('a', 'b', 'c')
         val sub = subdomains[((tileX + tileY) and 0x7FFFFFFF) % subdomains.size]
-        val style = if (isDark) "dark_all" else "rastertiles/voyager"
-        return "https://$sub.basemaps.cartocdn.com/$style/$zoom/$tileX/$tileY@2x.png"
+        return "https://$sub.tile.openstreetmap.org/$zoom/$tileX/$tileY.png"
     }
 
     fun wrapTileX(x: Int, zoom: Int): Int {
