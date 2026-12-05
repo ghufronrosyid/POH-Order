@@ -186,6 +186,23 @@ object AppUpdaterManager {
     }
 
     /**
+     * K3: Jalan keluar dari layar update blocking.
+     * Membatalkan unduhan yang sedang berjalan (bila ada) dan me-reset state
+     * ke IDLE tanpa info update — overlay fullscreen hilang. Dipakai oleh
+     * tombol "Nanti saja" saat fase ERROR dan saat logout, agar pengguna
+     * tidak pernah terkunci di layar update (mis. unduhan gagal berulang,
+     * ruang kosong, izin install ditolak) dan overlay tidak menutupi layar
+     * login sesudah logout. Update akan ditawarkan lagi saat cold start /
+     * cek manual berikutnya.
+     */
+    fun dismissUpdate() {
+        activeDownloadJob?.cancel()
+        activeDownloadJob = null
+        activeDownloadId = null
+        _uiState.value = AppUpdateUiState()
+    }
+
+    /**
      * Starts downloading the update APK via Android DownloadManager into the app's
      * external Downloads directory, emitting live progress (bytes, MB, %) until ready to install.
      */

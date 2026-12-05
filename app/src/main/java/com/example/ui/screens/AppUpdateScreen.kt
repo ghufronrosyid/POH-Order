@@ -84,7 +84,9 @@ import com.example.updater.UpdatePhase
 
 /**
  * Blocking fullscreen in-app updater screen.
- * Cannot be dismissed via UI buttons or the hardware/gesture Back button while an update is active.
+ * Cannot be dismissed via UI buttons or the hardware/gesture Back button while an update is active,
+ * KECUALI tombol "Nanti Saja" pada fase ERROR (unduhan/install gagal) — jalan keluar agar pengguna
+ * tidak terkunci di fullscreen. Overlay ini juga hanya tampil saat sudah login (MainActivity).
  */
 @Composable
 fun AppUpdateScreen(
@@ -546,6 +548,17 @@ fun AppUpdateScreen(
                                             onRequestUnknownSourcesPermission = launchUnknownSources
                                         )
                                     }
+                                )
+                                // K3: jalan keluar saat unduhan/install gagal berulang —
+                                // tanpa ini pengguna terkunci di fullscreen dan satu-satunya
+                                // jalan keluar adalah hapus data/uninstall.
+                                GlassOutlinedButton(
+                                    text = "Nanti Saja",
+                                    icon = PohIcons.X,
+                                    tint = PohTextSecondary,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    tag = "update_dismiss_button",
+                                    onClick = { AppUpdaterManager.dismissUpdate() }
                                 )
                             }
 

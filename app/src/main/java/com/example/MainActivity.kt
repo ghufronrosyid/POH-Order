@@ -452,7 +452,10 @@ fun PohOrderAdminApp(
             }
 
             // Blocking Fullscreen In-App Updater (shown strictly when a newer release exists)
-            if (updateState.isBlockingFullscreenVisible) {
+            // K3: hanya tampil saat sudah login — bila overlay tampil saat belum
+            // login (mis. sesudah logout), ia menutupi LoginScreen dan pengguna
+            // tidak bisa login kembali tanpa menyelesaikan update.
+            if (updateState.isBlockingFullscreenVisible && state.authStatus == AuthStatus.AUTHENTICATED) {
                 AppUpdateScreen(
                     updateState = updateState,
                     modifier = Modifier.fillMaxSize()

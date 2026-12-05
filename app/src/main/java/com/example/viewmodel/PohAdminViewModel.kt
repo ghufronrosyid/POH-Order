@@ -28,6 +28,7 @@ import com.example.data.network.PohNetworkProvider
 import com.example.data.repository.ApiResult
 import com.example.data.repository.PohOrderRepository
 import com.example.fcm.PohFcmManager
+import com.example.updater.AppUpdaterManager
 import com.example.util.OrderAlertNotifier
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -341,6 +342,9 @@ class PohAdminViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isMutating = true) }
             PohFcmManager.unregisterTokenBeforeLogout(context)
+            // K3: bersihkan state updater agar overlay update blocking tidak
+            // menutupi layar login sesudah logout.
+            AppUpdaterManager.dismissUpdate()
             repository.logout()
             lastKnownTodayCount = null
             lastKnownPendingVerif = null
