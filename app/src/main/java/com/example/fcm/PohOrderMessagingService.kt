@@ -27,13 +27,22 @@ class PohOrderMessagingService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         super.onMessageReceived(message)
         val data = message.data
-        if (data.isEmpty()) return
+        val notif = message.notification
+        // Nothing to show when there is neither a data nor a notification payload.
+        if (data.isEmpty() && notif == null) return
 
         val type = data["type"]?.trim().orEmpty()
         val orderId = data["orderId"]?.trim()?.takeIf { it.isNotEmpty() }
         val code = data["code"]?.trim().orEmpty()
-        val title = data["title"]?.takeIf { it.isNotBlank() } ?: DEFAULT_TITLE
-        val body = data["body"]?.takeIf { it.isNotBlank() } ?: DEFAULT_BODY
+        // Backend sends the real title/body in the notification payload
+        // (data only carries type/orderId/code). Read notification first,
+        // fall back to data, then to the generic defaults.
+        val title = notif?.title?.takeIf { it.isNotBlank() }
+            ?: data["title"]?.takeIf { it.isNotBlank() }
+            ?: DEFAULT_TITLE
+        val body = notif?.body?.takeIf { it.isNotBlank() }
+            ?: data["body"]?.takeIf { it.isNotBlank() }
+            ?: DEFAULT_BODY
 
         PohFcmManager.ensureNotificationChannel(applicationContext)
 
