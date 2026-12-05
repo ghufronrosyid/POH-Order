@@ -1,12 +1,15 @@
 package com.example
 
+import android.Manifest
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -81,6 +84,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.model.BottomTab
 import com.example.data.model.MoreScreen
 import com.example.data.network.PohNetworkProvider
+import com.example.util.FcmTokenManager
 import com.example.util.NetworkMonitor
 import com.example.util.OrderAlertNotifier
 import kotlinx.coroutines.delay
@@ -182,6 +186,21 @@ fun PohOrderAdminApp(
                     viewModel.pollSilently(context)
                 }
             }
+        }
+    }
+
+    // Request notification permission (Android 13+) and sync the FCM device token
+    // with the backend once authenticated, so new-order pushes also arrive when
+    // the app is closed.
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+    LaunchedEffect(state.authStatus) {
+        if (state.authStatus == AuthStatus.AUTHENTICATED) {
+            if (!OrderAlertNotifier.hasNotificationPermission(context)) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            FcmTokenManager.syncTokenIfNeeded(context)
         }
     }
 
