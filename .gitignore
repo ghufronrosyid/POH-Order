@@ -23,3 +23,6 @@ debug.keystore
 # Signing keys
 *.jks
 *.keystore
+
+# Firebase client config — injected in CI from the GOOGLE_SERVICES_JSON secret
+app/google-services.json
