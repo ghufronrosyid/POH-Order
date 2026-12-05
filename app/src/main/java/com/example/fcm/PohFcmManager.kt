@@ -148,6 +148,13 @@ object PohFcmManager {
      * Registers the current FCM token once per authenticated session (after login or
      * when opening the app while already logged in). Never spams on resume and never
      * surfaces errors to the user.
+     *
+     * Retry rule: the "synced" flag is only kept when the token was actually
+     * registered. Any failure (no token yet, POST failed, unexpected error)
+     * resets the flag so the next sync trigger (app start / login) retries.
+     * Without this, one failed attempt would silently block all later syncs
+     * until the next logout/login — the exact stuck state (0 tokens on the
+     * server) seen on v1.1.1.
      */
     fun syncCurrentTokenOncePerSession(context: Context? = null) {
         val ctx = requireAppContext(context) ?: return
@@ -163,14 +170,20 @@ object PohFcmManager {
 
                 val token = fetchFirebaseToken() ?: getSavedToken(ctx)
                 if (token.isNullOrBlank()) {
-                    Log.d(TAG, "FCM token unavailable during session sync; will retry next login")
+                    Log.d(TAG, "FCM token unavailable during session sync; will retry next sync")
+                    sessionTokenSynced.set(false)
                     return@launch
                 }
 
                 saveToken(ctx, token)
-                postTokenToBackend(token)
+                val registered = postTokenToBackend(token)
+                if (!registered) {
+                    Log.d(TAG, "FCM token POST failed; will retry next sync")
+                    sessionTokenSynced.set(false)
+                }
             } catch (t: Throwable) {
                 Log.w(TAG, "Silent FCM token sync failed", t)
+                sessionTokenSynced.set(false)
             }
         }
     }
@@ -238,9 +251,10 @@ object PohFcmManager {
         }
     }
 
-    private suspend fun postTokenToBackend(token: String) {
+    /** Returns true only when the backend accepted the token (HTTP 2xx). */
+    private suspend fun postTokenToBackend(token: String): Boolean {
         val deviceLabel = Build.MODEL?.trim().orEmpty().ifEmpty { "Android" }
-        runCatching {
+        return runCatching {
             val response = PohNetworkProvider.apiService.registerFcmToken(
                 FcmTokenRegisterRequest(
                     token = token,
@@ -249,12 +263,14 @@ object PohFcmManager {
             )
             if (response.isSuccessful) {
                 Log.d(TAG, "FCM token registered successfully for $deviceLabel")
+                true
             } else {
                 Log.w(TAG, "FCM token registration returned HTTP ${response.code()} (non-fatal)")
+                false
             }
         }.onFailure { err ->
             Log.w(TAG, "FCM token registration request failed (non-fatal)", err)
-        }
+        }.getOrDefault(false)
     }
 
     private suspend fun fetchFirebaseToken(): String? {
