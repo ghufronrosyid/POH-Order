@@ -117,11 +117,12 @@ fun LainnyaMenuScreen(
     var showLogoutDialog by remember { mutableStateOf(false) }
     var showPasswordDialog by remember { mutableStateOf(false) }
 
-    val unpaidInvoices = state.billing.invoices.count { it.statusEnum == InvoiceStatus.BELUM_LUNAS }
+    // Hitung tagihan bulanan yang belum lunas — termasuk yang buktinya
+    // sudah diupload tapi menunggu verifikasi (MENUNGGU_VERIFIKASI),
+    // agar banner tidak keliru mengklaim "Semua Tagihan Lunas".
+    val unpaidInvoices = state.billing.invoices.count { it.kind != "SETUP" && it.statusEnum != InvoiceStatus.LUNAS }
     // Konsisten dengan layar Tagihan: hanya tagihan bulanan (Langganan)
     // yang dihitung — tagihan SETUP tidak ditampilkan di menu Tagihan.
-    // Termasuk yang MENUNGGU_VERIFIKASI agar banner tidak menampilkan
-    // "Semua Tagihan Lunas" saat ada bukti yang masih menunggu verifikasi.
     val totalUnpaid = state.billing.invoices.filter { it.kind != "SETUP" && it.statusEnum != InvoiceStatus.LUNAS }.sumOf { it.amount.toLong() }
     val monthlyFee = if (state.billing.monthlyFee > 0) state.billing.monthlyFee else state.billing.tenant.monthlyFee
     val logoUrl = resolvePohImageUrl(state.tenantProfile.logoUrl)

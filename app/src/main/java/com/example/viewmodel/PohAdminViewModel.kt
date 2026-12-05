@@ -1443,10 +1443,10 @@ class PohAdminViewModel(
         }
     }
 
-    fun uploadBillingProof(context: Context, invoiceIds: List<String>, uri: Uri) {
+    fun uploadBillingProof(context: Context, invoiceId: String, uri: Uri) {
         viewModelScope.launch {
             _uiState.update { it.copy(isMutating = true) }
-            when (val res = repository.uploadBillingProof(context, invoiceIds, uri)) {
+            when (val res = repository.uploadBillingProof(context, invoiceId, uri)) {
                 is ApiResult.Success -> {
                     _uiState.update {
                         it.copy(

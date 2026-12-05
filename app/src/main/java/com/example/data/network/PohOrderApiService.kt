@@ -230,13 +230,10 @@ interface PohOrderApiService {
         @Query("limit") limit: Int = 100
     ): Response<BillingResponse>
 
-    // Sistem totalan: satu bukti boleh melunasi beberapa bulan nunggak —
-    // kirim `invoiceIds` sebagai JSON array string (backend juga masih
-    // menerima `invoiceId` tunggal untuk kompatibilitas).
     @Multipart
     @POST("admin/billing/proof")
     suspend fun uploadBillingProof(
-        @Part("invoiceIds") invoiceIds: RequestBody,
+        @Part("invoiceId") invoiceId: RequestBody,
         @Part proof: MultipartBody.Part
     ): Response<UploadImageResponse>
 
