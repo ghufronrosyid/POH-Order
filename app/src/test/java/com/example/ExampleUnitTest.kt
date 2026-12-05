@@ -194,8 +194,8 @@ class ExampleUnitTest {
         assertTrue(radiusDp > 100f && radiusDp < 350f)
         assertEquals(15, MapProjection.recommendedZoomForRadius(null))
         assertEquals(12, MapProjection.recommendedZoomForRadius(5.0))
-        assertTrue(MapProjection.tileUrl(15, 26111, 16955, isDark = true).contains("dark_all"))
-        assertTrue(MapProjection.tileUrl(15, 26111, 16955, isDark = false).contains("voyager"))
+        assertTrue(MapProjection.tileUrl(15, 26111, 16955, isDark = true).contains("tile.openstreetmap.org/15/26111/16955.png"))
+        assertTrue(MapProjection.tileUrl(15, 26111, 16955, isDark = false).contains("tile.openstreetmap.org/15/26111/16955.png"))
     }
 
     @Test
@@ -237,3 +237,4 @@ class ExampleUnitTest {
         assertTrue(csv.contains("2026-12-01,3,150000,50000"))
     }
 }
+
