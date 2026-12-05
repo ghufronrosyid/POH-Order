@@ -115,6 +115,7 @@ import com.example.ui.theme.rememberIsListScrolled
 import com.example.util.PohAdminUtils
 import com.example.util.PohPrintHelper
 import com.example.viewmodel.PohAdminUiState
+import com.example.viewmodel.PohAdminViewModel
 import java.util.Locale
 
 @Composable
@@ -147,7 +148,7 @@ fun PesananScreen(
             OrderDetailView(
                 order = activeOrder,
                 storeProfile = state.tenantProfile,
-                isMutating = state.isMutating,
+                isMutating = state.isMutatingAction(PohAdminViewModel.MUT_ORDER_STATUS),
                 onBack = onCloseOrder,
                 onUpdateStatus = { newStatus, reason -> onUpdateStatus(activeOrder.id, newStatus, reason) },
                 onShowMessage = onShowMessage

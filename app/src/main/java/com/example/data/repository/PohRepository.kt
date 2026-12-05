@@ -35,6 +35,7 @@ import com.example.fcm.PohFcmManager
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import retrofit2.Response
+import com.squareup.moshi.JsonEncodingException
 import java.io.IOException
 
 sealed class ApiResult<out T> {
@@ -82,6 +83,11 @@ class PohOrderRepository(
                 }
                 ApiResult.Error(parsedMessage?.takeIf { it.isNotBlank() } ?: fallback, response.code())
             }
+        } catch (_: JsonEncodingException) {
+            // S1: JsonDataException (subclass JsonEncodingException) adalah
+            // kesalahan PARSE respons server, bukan gangguan jaringan —
+            // jangan laporkan sebagai "gagal terhubung".
+            ApiResult.Error("Respons server tidak dapat dibaca. Silakan coba lagi nanti.")
         } catch (_: IOException) {
             ApiResult.Error("Gagal terhubung ke server. Periksa koneksi internet Anda.")
         } catch (e: Exception) {

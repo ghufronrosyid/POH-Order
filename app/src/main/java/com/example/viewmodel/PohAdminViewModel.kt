@@ -74,6 +74,10 @@ data class PohAdminUiState(
     val isReportLoading: Boolean = false,
     val isBillingLoading: Boolean = false,
     val isMutating: Boolean = false,
+    // S6: aksi mutasi yang sedang berjalan — `isMutating` adalah gabungannya
+    // (true bila ada satu pun aksi berjalan). Layar memakai isMutatingAction()
+    // agar aksi lain tidak mematikan tombolnya.
+    val mutatingActions: Set<String> = emptySet(),
     val isTestingTelegram: Boolean = false,
 
     // Screen 1: Ringkasan
@@ -130,8 +134,14 @@ data class PohAdminUiState(
     // Connectivity & Feedback
     val isOnline: Boolean = true,
     val snackbarMessage: String? = null
+    // S7: nomor urut pesan snackbar — LaunchedEffect keyed by ini (bukan
+    // teks pesan) agar pesan yang sama berturut-turut tetap tampil.
+    val snackbarNonce: Long = 0
 ) {
     val isStoreOpen: Boolean get() = !tenantProfile.manuallyClosed
+    /** S6: apakah salah satu aksi mutasi [keys] sedang berjalan — dipakai layar
+     *  untuk mematikan hanya tombol aksinya sendiri. */
+    fun isMutatingAction(vararg keys: String): Boolean = keys.any { it in mutatingActions }
     val pendingVerificationCount: Int
         get() = orderCounts[OrderStatus.MENUNGGU_VERIFIKASI.apiValue]
             ?: stats.pendingVerif
@@ -142,6 +152,22 @@ data class PohAdminUiState(
 class PohAdminViewModel(
     private val repository: PohOrderRepository = PohOrderRepository()
 ) : ViewModel() {
+
+    companion object {
+        // S6: kunci aksi mutasi — satu kunci per kelompok aksi agar dua mutasi
+        // bersamaan tidak saling menghapus status loading.
+        const val MUT_STORE_OPEN = "storeOpen"
+        const val MUT_ORDER_STATUS = "orderStatus"
+        const val MUT_PRODUCT = "product"
+        const val MUT_CATEGORY = "category"
+        const val MUT_CHAT = "chat"
+        const val MUT_FAQ = "faq"
+        const val MUT_PROFILE = "profile"
+        const val MUT_SETTINGS = "settings"
+        const val MUT_PAYMENT = "payment"
+        const val MUT_ORDER_TYPES = "orderTypes"
+        const val MUT_BILLING_PROOF = "billingProof"
+    }
 
     private val _uiState = MutableStateFlow(PohAdminUiState())
     val uiState: StateFlow<PohAdminUiState> = _uiState.asStateFlow()
@@ -250,7 +276,7 @@ class PohAdminViewModel(
                     )
                 }
                 if (alertSnackbar != null) {
-                    next = next.copy(snackbarMessage = alertSnackbar)
+                    next = next.copy(snackbarMessage = alertSnackbar, snackbarNonce = next.snackbarNonce + 1)
                 }
                 next
             }
@@ -286,8 +312,8 @@ class PohAdminViewModel(
                         _uiState.update {
                             it.copy(
                                 authStatus = AuthStatus.AUTHENTICATED,
-                                snackbarMessage = res.message
-                            )
+                                snackbarMessage = res.message,
+                                snackbarNonce = it.snackbarNonce + 1)
                         }
                         PohFcmManager.syncCurrentTokenOncePerSession()
                     }
@@ -310,7 +336,8 @@ class PohAdminViewModel(
             when (val res = repository.login(trimmedEmail, password)) {
                 is ApiResult.Success -> {
                     // Fetch tenant profile immediately (login does not return tenant info)
-                    val profileRes = repository.getPengaturan()
+                    // S10: batasi 8 dtk seperti checkExistingSession — jangan gantung login.
+                    val profileRes = withTimeoutOrNull(8_000L) { repository.getPengaturan() }
                     val profile = (profileRes as? ApiResult.Success)?.data ?: TenantProfile()
                     _uiState.update {
                         it.copy(
@@ -340,7 +367,6 @@ class PohAdminViewModel(
 
     fun logout(context: Context) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isMutating = true) }
             PohFcmManager.unregisterTokenBeforeLogout(context)
             // K3: bersihkan state updater agar overlay update blocking tidak
             // menutupi layar login sesudah logout.
@@ -352,8 +378,8 @@ class PohAdminViewModel(
             _uiState.value = PohAdminUiState(
                 authStatus = AuthStatus.UNAUTHENTICATED,
                 isOnline = online,
-                snackbarMessage = "Anda telah keluar dari akun admin"
-            )
+                snackbarMessage = "Anda telah keluar dari akun admin",
+                snackbarNonce = _uiState.value.snackbarNonce + 1)
         }
     }
 
@@ -377,8 +403,8 @@ class PohAdminViewModel(
                     _uiState.value = PohAdminUiState(
                         authStatus = AuthStatus.UNAUTHENTICATED,
                         loginError = null,
-                        snackbarMessage = "Password berhasil diubah. Silakan login kembali."
-                    )
+                        snackbarMessage = "Password berhasil diubah. Silakan login kembali.",
+                        snackbarNonce = _uiState.value.snackbarNonce + 1)
                 }
                 is ApiResult.Error -> {
                     _uiState.update {
@@ -445,21 +471,48 @@ class PohAdminViewModel(
         _uiState.update { it.copy(snackbarMessage = null) }
     }
 
+    /** S6: tandai satu aksi mutasi mulai berjalan. */
+    private fun beginMutation(key: String) {
+        _uiState.update {
+            val next = it.mutatingActions + key
+            it.copy(mutatingActions = next, isMutating = true)
+        }
+    }
+
+    /** S6: tandai satu aksi mutasi selesai. `isMutating` hanya padam bila
+     *  tidak ada lagi aksi lain yang berjalan. */
+    private fun endMutation(key: String) {
+        _uiState.update {
+            val next = it.mutatingActions - key
+            it.copy(mutatingActions = next, isMutating = next.isNotEmpty())
+        }
+    }
+
     fun showMessage(msg: String) {
-        _uiState.update { it.copy(snackbarMessage = msg) }
+        _uiState.update { it.copy(snackbarMessage = msg, snackbarNonce = it.snackbarNonce + 1) }
     }
 
     // =========================================================================
     // SCREEN 1: RINGKASAN & NOTIFIKASI
     // =========================================================================
     fun refreshDashboardBundle() {
+        // S5: jangan tumpuk refresh dashboard bila satu sudah berjalan.
+        if (_uiState.value.isDashboardLoading) return
         viewModelScope.launch {
             _uiState.update { it.copy(isDashboardLoading = true) }
             val days = _uiState.value.chartRange.days
             val statsDef = async { repository.getStats(days) }
             val profileDef = async { repository.getPengaturan() }
             val notifDef = async { repository.getNotifications() }
-            val ordersCountDef = async { repository.getOrders(status = null, limit = 100) }
+            // S4: hormati filter pesanan + limit yang sedang aktif — mengambil
+            // tanpa filter akan menimpa daftar Pesanan yang sedang difilter
+            // (sama seperti pollSilently).
+            val ordersCountDef = async {
+                repository.getOrders(
+                    status = _uiState.value.orderFilter?.apiValue,
+                    limit = _uiState.value.ordersLimit
+                )
+            }
 
             val statsRes = statsDef.await()
             val profileRes = profileDef.await()
@@ -492,7 +545,7 @@ class PohAdminViewModel(
                         orderCounts = ordersRes.data.counts
                     )
                 }
-                if (errMsg != null) next = next.copy(snackbarMessage = errMsg)
+                if (errMsg != null) next = next.copy(snackbarMessage = errMsg, snackbarNonce = next.snackbarNonce + 1)
                 next
             }
         }
@@ -507,7 +560,7 @@ class PohAdminViewModel(
                     it.copy(isDashboardLoading = false, stats = res.data)
                 }
                 is ApiResult.Error -> _uiState.update {
-                    it.copy(isDashboardLoading = false, snackbarMessage = res.message)
+                    it.copy(isDashboardLoading = false, snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
                 }
             }
         }
@@ -516,19 +569,22 @@ class PohAdminViewModel(
     fun toggleStoreOpenStatus() {
         val nextClosed = !_uiState.value.tenantProfile.manuallyClosed
         viewModelScope.launch {
-            _uiState.update { it.copy(isMutating = true) }
+            beginMutation(MUT_STORE_OPEN)
             when (val res = repository.updatePengaturan(mapOf("manuallyClosed" to nextClosed))) {
                 is ApiResult.Success -> {
                     loadPengaturan()
+                    endMutation(MUT_STORE_OPEN)
                     _uiState.update {
                         it.copy(
-                            isMutating = false,
-                            snackbarMessage = if (nextClosed) "Toko ditutup sementara" else "Toko kembali buka"
-                        )
+                            snackbarMessage = if (nextClosed) "Toko ditutup sementara" else "Toko kembali buka",
+                            snackbarNonce = it.snackbarNonce + 1)
                     }
                 }
-                is ApiResult.Error -> _uiState.update {
-                    it.copy(isMutating = false, snackbarMessage = res.message)
+                is ApiResult.Error -> {
+                    endMutation(MUT_STORE_OPEN)
+                    _uiState.update {
+                        it.copy(snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
+                    }
                 }
             }
         }
@@ -575,6 +631,8 @@ class PohAdminViewModel(
     // =========================================================================
     fun loadOrders(filter: OrderStatus? = _uiState.value.orderFilter) {
         val current = _uiState.value
+        // S5: jangan tumpuk muat pesanan untuk filter yang sama.
+        if (current.isOrdersLoading && filter == current.orderFilter) return
         val targetLimit = if (filter == current.orderFilter) current.ordersLimit else 100
         viewModelScope.launch {
             _uiState.update { it.copy(isOrdersLoading = true, orderFilter = filter, ordersLimit = targetLimit) }
@@ -587,7 +645,7 @@ class PohAdminViewModel(
                     )
                 }
                 is ApiResult.Error -> _uiState.update {
-                    it.copy(isOrdersLoading = false, snackbarMessage = res.message)
+                    it.copy(isOrdersLoading = false, snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
                 }
             }
         }
@@ -610,7 +668,7 @@ class PohAdminViewModel(
                     )
                 }
                 is ApiResult.Error -> _uiState.update {
-                    it.copy(isLoadingMoreOrders = false, snackbarMessage = res.message)
+                    it.copy(isLoadingMoreOrders = false, snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
                 }
             }
         }
@@ -652,21 +710,24 @@ class PohAdminViewModel(
 
     fun updateOrderStatus(orderId: String, newStatus: OrderStatus, rejectReason: String? = null) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isMutating = true) }
+            beginMutation(MUT_ORDER_STATUS)
             when (val res = repository.updateOrderStatus(orderId, newStatus.apiValue, rejectReason)) {
                 is ApiResult.Success -> {
+                    endMutation(MUT_ORDER_STATUS)
                     _uiState.update {
                         it.copy(
-                            isMutating = false,
-                            snackbarMessage = "Status pesanan diperbarui ke ${newStatus.label}"
-                        )
+                            snackbarMessage = "Status pesanan diperbarui ke ${newStatus.label}",
+                            snackbarNonce = it.snackbarNonce + 1)
                     }
                     loadOrders(_uiState.value.orderFilter)
                     loadVerifications(_uiState.value.verificationTabStatus)
                     refreshDashboardStatsOnly()
                 }
-                is ApiResult.Error -> _uiState.update {
-                    it.copy(isMutating = false, snackbarMessage = res.message)
+                is ApiResult.Error -> {
+                    endMutation(MUT_ORDER_STATUS)
+                    _uiState.update {
+                        it.copy(snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
+                    }
                 }
             }
         }
@@ -685,6 +746,8 @@ class PohAdminViewModel(
     // SCREEN 3: VERIFIKASI PEMBAYARAN
     // =========================================================================
     fun loadVerifications(tabStatus: OrderStatus = _uiState.value.verificationTabStatus) {
+        // S5: jangan tumpuk muat verifikasi untuk tab yang sama.
+        if (_uiState.value.isVerificationsLoading && tabStatus == _uiState.value.verificationTabStatus) return
         viewModelScope.launch {
             _uiState.update {
                 it.copy(isVerificationsLoading = true, verificationTabStatus = tabStatus)
@@ -698,7 +761,7 @@ class PohAdminViewModel(
                     )
                 }
                 is ApiResult.Error -> _uiState.update {
-                    it.copy(isVerificationsLoading = false, snackbarMessage = res.message)
+                    it.copy(isVerificationsLoading = false, snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
                 }
             }
         }
@@ -717,6 +780,8 @@ class PohAdminViewModel(
     // SCREEN 4: PRODUK & KATEGORI (CRUD + MULTIPART IMAGE UPLOAD)
     // =========================================================================
     fun loadProductsAndCategories() {
+        // S5: jangan tumpuk muat produk/kategori bila satu sudah berjalan.
+        if (_uiState.value.isProductsLoading) return
         viewModelScope.launch {
             _uiState.update { it.copy(isProductsLoading = true) }
             when (val res = repository.getProducts(page = 1, limit = 100)) {
@@ -730,7 +795,7 @@ class PohAdminViewModel(
                     )
                 }
                 is ApiResult.Error -> _uiState.update {
-                    it.copy(isProductsLoading = false, snackbarMessage = res.message)
+                    it.copy(isProductsLoading = false, snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
                 }
             }
         }
@@ -755,7 +820,7 @@ class PohAdminViewModel(
                     )
                 }
                 is ApiResult.Error -> _uiState.update {
-                    it.copy(isLoadingMoreProducts = false, snackbarMessage = res.message)
+                    it.copy(isLoadingMoreProducts = false, snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
                 }
             }
         }
@@ -793,13 +858,14 @@ class PohAdminViewModel(
         }
 
         viewModelScope.launch {
-            _uiState.update { it.copy(isMutating = true) }
+            beginMutation(MUT_PRODUCT)
             var finalImageUrl = existingImageUrl
             if (localImageUri != null) {
                 when (val uploadRes = repository.uploadImage(context, localImageUri)) {
                     is ApiResult.Success -> finalImageUrl = uploadRes.data
                     is ApiResult.Error -> {
-                        _uiState.update { it.copy(isMutating = false, snackbarMessage = uploadRes.message) }
+                        endMutation(MUT_PRODUCT)
+                        _uiState.update { it.copy(snackbarMessage = uploadRes.message, snackbarNonce = it.snackbarNonce + 1) }
                         return@launch
                     }
                 }
@@ -834,16 +900,19 @@ class PohAdminViewModel(
 
             when (result) {
                 is ApiResult.Success -> {
+                    endMutation(MUT_PRODUCT)
                     _uiState.update {
                         it.copy(
-                            isMutating = false,
-                            snackbarMessage = if (id == null) "Produk ditambahkan" else "Produk diperbarui"
-                        )
+                            snackbarMessage = if (id == null) "Produk ditambahkan" else "Produk diperbarui",
+                            snackbarNonce = it.snackbarNonce + 1)
                     }
                     loadProductsAndCategories()
                 }
-                is ApiResult.Error -> _uiState.update {
-                    it.copy(isMutating = false, snackbarMessage = result.message)
+                is ApiResult.Error -> {
+                    endMutation(MUT_PRODUCT)
+                    _uiState.update {
+                        it.copy(snackbarMessage = result.message, snackbarNonce = it.snackbarNonce + 1)
+                    }
                 }
             }
         }
@@ -851,14 +920,17 @@ class PohAdminViewModel(
 
     fun toggleProductActive(product: Product) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isMutating = true) }
+            beginMutation(MUT_PRODUCT)
             when (val res = repository.updateProduct(product.id, mapOf("isActive" to !product.isActive))) {
                 is ApiResult.Success -> {
-                    _uiState.update { it.copy(isMutating = false) }
+                    endMutation(MUT_PRODUCT)
                     loadProductsAndCategories()
                 }
-                is ApiResult.Error -> _uiState.update {
-                    it.copy(isMutating = false, snackbarMessage = res.message)
+                is ApiResult.Error -> {
+                    endMutation(MUT_PRODUCT)
+                    _uiState.update {
+                        it.copy(snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
+                    }
                 }
             }
         }
@@ -866,14 +938,18 @@ class PohAdminViewModel(
 
     fun deleteProduct(productId: String) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isMutating = true) }
+            beginMutation(MUT_PRODUCT)
             when (val res = repository.deleteProduct(productId)) {
                 is ApiResult.Success -> {
-                    _uiState.update { it.copy(isMutating = false, snackbarMessage = "Produk dihapus") }
+                    endMutation(MUT_PRODUCT)
+                    _uiState.update { it.copy(snackbarMessage = "Produk dihapus", snackbarNonce = it.snackbarNonce + 1) }
                     loadProductsAndCategories()
                 }
-                is ApiResult.Error -> _uiState.update {
-                    it.copy(isMutating = false, snackbarMessage = res.message)
+                is ApiResult.Error -> {
+                    endMutation(MUT_PRODUCT)
+                    _uiState.update {
+                        it.copy(snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
+                    }
                 }
             }
         }
@@ -886,20 +962,23 @@ class PohAdminViewModel(
             return
         }
         viewModelScope.launch {
-            _uiState.update { it.copy(isMutating = true) }
+            beginMutation(MUT_CATEGORY)
             val res = if (id == null) repository.createCategory(clean) else repository.updateCategory(id, clean)
             when (res) {
                 is ApiResult.Success -> {
+                    endMutation(MUT_CATEGORY)
                     _uiState.update {
                         it.copy(
-                            isMutating = false,
-                            snackbarMessage = if (id == null) "Kategori ditambahkan" else "Kategori diperbarui"
-                        )
+                            snackbarMessage = if (id == null) "Kategori ditambahkan" else "Kategori diperbarui",
+                            snackbarNonce = it.snackbarNonce + 1)
                     }
                     loadProductsAndCategories()
                 }
-                is ApiResult.Error -> _uiState.update {
-                    it.copy(isMutating = false, snackbarMessage = res.message)
+                is ApiResult.Error -> {
+                    endMutation(MUT_CATEGORY)
+                    _uiState.update {
+                        it.copy(snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
+                    }
                 }
             }
         }
@@ -907,14 +986,18 @@ class PohAdminViewModel(
 
     fun deleteCategory(categoryId: String) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isMutating = true) }
+            beginMutation(MUT_CATEGORY)
             when (val res = repository.deleteCategory(categoryId)) {
                 is ApiResult.Success -> {
-                    _uiState.update { it.copy(isMutating = false, snackbarMessage = "Kategori dihapus") }
+                    endMutation(MUT_CATEGORY)
+                    _uiState.update { it.copy(snackbarMessage = "Kategori dihapus", snackbarNonce = it.snackbarNonce + 1) }
                     loadProductsAndCategories()
                 }
-                is ApiResult.Error -> _uiState.update {
-                    it.copy(isMutating = false, snackbarMessage = res.message)
+                is ApiResult.Error -> {
+                    endMutation(MUT_CATEGORY)
+                    _uiState.update {
+                        it.copy(snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
+                    }
                 }
             }
         }
@@ -924,6 +1007,8 @@ class PohAdminViewModel(
     // SCREEN 5: CHAT / KONSULTASI AI + FAQ + SARAN AI
     // =========================================================================
     fun loadChatHub() {
+        // S5: jangan tumpuk muat chat/FAQ bila satu sudah berjalan.
+        if (_uiState.value.isChatLoading) return
         viewModelScope.launch {
             _uiState.update { it.copy(isChatLoading = true) }
             val sessionsDef = async { repository.getChatSessions(page = 1, limit = 100) }
@@ -953,7 +1038,7 @@ class PohAdminViewModel(
                     is ApiResult.Success -> next = next.copy(faqSuggestions = sugRes.data.suggestions)
                     is ApiResult.Error -> if (err == null) err = sugRes.message
                 }
-                if (err != null) next = next.copy(snackbarMessage = err)
+                if (err != null) next = next.copy(snackbarMessage = err, snackbarNonce = next.snackbarNonce + 1)
                 next
             }
         }
@@ -977,7 +1062,7 @@ class PohAdminViewModel(
                     )
                 }
                 is ApiResult.Error -> _uiState.update {
-                    it.copy(isLoadingMoreChats = false, snackbarMessage = res.message)
+                    it.copy(isLoadingMoreChats = false, snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
                 }
             }
         }
@@ -997,7 +1082,7 @@ class PohAdminViewModel(
                     it.copy(isChatMessagesLoading = false, activeChatMessages = res.data.messages)
                 }
                 is ApiResult.Error -> _uiState.update {
-                    it.copy(isChatMessagesLoading = false, snackbarMessage = res.message)
+                    it.copy(isChatMessagesLoading = false, snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
                 }
             }
         }
@@ -1009,20 +1094,23 @@ class PohAdminViewModel(
 
     fun deleteChatSession(sessionId: String) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isMutating = true) }
+            beginMutation(MUT_CHAT)
             when (val res = repository.deleteChatSession(sessionId)) {
                 is ApiResult.Success -> {
+                    endMutation(MUT_CHAT)
                     _uiState.update {
                         it.copy(
-                            isMutating = false,
                             selectedChatSessionId = if (it.selectedChatSessionId == sessionId) null else it.selectedChatSessionId,
-                            snackbarMessage = "Sesi chat dihapus"
-                        )
+                            snackbarMessage = "Sesi chat dihapus",
+                            snackbarNonce = it.snackbarNonce + 1)
                     }
                     loadChatHub()
                 }
-                is ApiResult.Error -> _uiState.update {
-                    it.copy(isMutating = false, snackbarMessage = res.message)
+                is ApiResult.Error -> {
+                    endMutation(MUT_CHAT)
+                    _uiState.update {
+                        it.copy(snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
+                    }
                 }
             }
         }
@@ -1040,7 +1128,7 @@ class PohAdminViewModel(
             return
         }
         viewModelScope.launch {
-            _uiState.update { it.copy(isMutating = true) }
+            beginMutation(MUT_FAQ)
             val res = if (id == null) {
                 repository.createFaq(q, a)
             } else {
@@ -1048,16 +1136,19 @@ class PohAdminViewModel(
             }
             when (res) {
                 is ApiResult.Success -> {
+                    endMutation(MUT_FAQ)
                     _uiState.update {
                         it.copy(
-                            isMutating = false,
-                            snackbarMessage = if (id == null) "FAQ toko ditambahkan" else "FAQ toko diperbarui"
-                        )
+                            snackbarMessage = if (id == null) "FAQ toko ditambahkan" else "FAQ toko diperbarui",
+                            snackbarNonce = it.snackbarNonce + 1)
                     }
                     loadChatHub()
                 }
-                is ApiResult.Error -> _uiState.update {
-                    it.copy(isMutating = false, snackbarMessage = res.message)
+                is ApiResult.Error -> {
+                    endMutation(MUT_FAQ)
+                    _uiState.update {
+                        it.copy(snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
+                    }
                 }
             }
         }
@@ -1065,14 +1156,17 @@ class PohAdminViewModel(
 
     fun toggleFaqActive(faq: Faq) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isMutating = true) }
+            beginMutation(MUT_FAQ)
             when (val res = repository.updateFaq(faq.id, mapOf("isActive" to !faq.isActive))) {
                 is ApiResult.Success -> {
-                    _uiState.update { it.copy(isMutating = false) }
+                    endMutation(MUT_FAQ)
                     loadChatHub()
                 }
-                is ApiResult.Error -> _uiState.update {
-                    it.copy(isMutating = false, snackbarMessage = res.message)
+                is ApiResult.Error -> {
+                    endMutation(MUT_FAQ)
+                    _uiState.update {
+                        it.copy(snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
+                    }
                 }
             }
         }
@@ -1080,14 +1174,18 @@ class PohAdminViewModel(
 
     fun deleteFaq(faqId: String) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isMutating = true) }
+            beginMutation(MUT_FAQ)
             when (val res = repository.deleteFaq(faqId)) {
                 is ApiResult.Success -> {
-                    _uiState.update { it.copy(isMutating = false, snackbarMessage = "FAQ dihapus") }
+                    endMutation(MUT_FAQ)
+                    _uiState.update { it.copy(snackbarMessage = "FAQ dihapus", snackbarNonce = it.snackbarNonce + 1) }
                     loadChatHub()
                 }
-                is ApiResult.Error -> _uiState.update {
-                    it.copy(isMutating = false, snackbarMessage = res.message)
+                is ApiResult.Error -> {
+                    endMutation(MUT_FAQ)
+                    _uiState.update {
+                        it.copy(snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
+                    }
                 }
             }
         }
@@ -1105,16 +1203,20 @@ class PohAdminViewModel(
             return
         }
         viewModelScope.launch {
-            _uiState.update { it.copy(isMutating = true) }
+            beginMutation(MUT_FAQ)
             when (val res = repository.approveFaqSuggestion(suggestion.id, a, q)) {
                 is ApiResult.Success -> {
+                    endMutation(MUT_FAQ)
                     _uiState.update {
-                        it.copy(isMutating = false, snackbarMessage = "Saran AI dijadikan FAQ aktif")
+                        it.copy(snackbarMessage = "Saran AI dijadikan FAQ aktif", snackbarNonce = it.snackbarNonce + 1)
                     }
                     loadChatHub()
                 }
-                is ApiResult.Error -> _uiState.update {
-                    it.copy(isMutating = false, snackbarMessage = res.message)
+                is ApiResult.Error -> {
+                    endMutation(MUT_FAQ)
+                    _uiState.update {
+                        it.copy(snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
+                    }
                 }
             }
         }
@@ -1122,14 +1224,18 @@ class PohAdminViewModel(
 
     fun rejectSuggestion(suggestionId: String) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isMutating = true) }
+            beginMutation(MUT_FAQ)
             when (val res = repository.rejectFaqSuggestion(suggestionId)) {
                 is ApiResult.Success -> {
-                    _uiState.update { it.copy(isMutating = false, snackbarMessage = "Saran AI ditolak") }
+                    endMutation(MUT_FAQ)
+                    _uiState.update { it.copy(snackbarMessage = "Saran AI ditolak", snackbarNonce = it.snackbarNonce + 1) }
                     loadChatHub()
                 }
-                is ApiResult.Error -> _uiState.update {
-                    it.copy(isMutating = false, snackbarMessage = res.message)
+                is ApiResult.Error -> {
+                    endMutation(MUT_FAQ)
+                    _uiState.update {
+                        it.copy(snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
+                    }
                 }
             }
         }
@@ -1139,6 +1245,8 @@ class PohAdminViewModel(
     // SCREEN 6 & 10: PROFIL TOKO & PENGATURAN (GET/PATCH admin/pengaturan)
     // =========================================================================
     fun loadPengaturan() {
+        // S5: jangan tumpuk muat pengaturan bila satu sudah berjalan.
+        if (_uiState.value.isProfileLoading) return
         viewModelScope.launch {
             _uiState.update { it.copy(isProfileLoading = true) }
             when (val res = repository.getPengaturan()) {
@@ -1146,7 +1254,7 @@ class PohAdminViewModel(
                     it.copy(isProfileLoading = false, tenantProfile = res.data)
                 }
                 is ApiResult.Error -> _uiState.update {
-                    it.copy(isProfileLoading = false, snackbarMessage = res.message)
+                    it.copy(isProfileLoading = false, snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
                 }
             }
         }
@@ -1176,7 +1284,7 @@ class PohAdminViewModel(
         }
 
         viewModelScope.launch {
-            _uiState.update { it.copy(isMutating = true) }
+            beginMutation(MUT_PROFILE)
             val patch = mutableMapOf<String, Any?>(
                 "name" to cleanName,
                 "phone" to cleanPhone.ifEmpty { null },
@@ -1187,7 +1295,8 @@ class PohAdminViewModel(
                 when (val uploadRes = repository.uploadImage(context, localLogoUri)) {
                     is ApiResult.Success -> patch["logoUrl"] = uploadRes.data
                     is ApiResult.Error -> {
-                        _uiState.update { it.copy(isMutating = false, snackbarMessage = uploadRes.message) }
+                        endMutation(MUT_PROFILE)
+                        _uiState.update { it.copy(snackbarMessage = uploadRes.message, snackbarNonce = it.snackbarNonce + 1) }
                         return@launch
                     }
                 }
@@ -1195,11 +1304,15 @@ class PohAdminViewModel(
 
             when (val res = repository.updatePengaturan(patch)) {
                 is ApiResult.Success -> {
-                    _uiState.update { it.copy(isMutating = false, snackbarMessage = "Profil toko disimpan") }
+                    endMutation(MUT_PROFILE)
+                    _uiState.update { it.copy(snackbarMessage = "Profil toko disimpan", snackbarNonce = it.snackbarNonce + 1) }
                     loadPengaturan()
                 }
-                is ApiResult.Error -> _uiState.update {
-                    it.copy(isMutating = false, snackbarMessage = res.message)
+                is ApiResult.Error -> {
+                    endMutation(MUT_PROFILE)
+                    _uiState.update {
+                        it.copy(snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
+                    }
                 }
             }
         }
@@ -1258,14 +1371,18 @@ class PohAdminViewModel(
         )
 
         viewModelScope.launch {
-            _uiState.update { it.copy(isMutating = true) }
+            beginMutation(MUT_SETTINGS)
             when (val res = repository.updatePengaturan(patch)) {
                 is ApiResult.Success -> {
-                    _uiState.update { it.copy(isMutating = false, snackbarMessage = "Pengaturan toko disimpan") }
+                    endMutation(MUT_SETTINGS)
+                    _uiState.update { it.copy(snackbarMessage = "Pengaturan toko disimpan", snackbarNonce = it.snackbarNonce + 1) }
                     loadPengaturan()
                 }
-                is ApiResult.Error -> _uiState.update {
-                    it.copy(isMutating = false, snackbarMessage = res.message)
+                is ApiResult.Error -> {
+                    endMutation(MUT_SETTINGS)
+                    _uiState.update {
+                        it.copy(snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
+                    }
                 }
             }
         }
@@ -1280,7 +1397,7 @@ class PohAdminViewModel(
                 when (val saveRes = repository.updatePengaturan(mapOf("telegramChatId" to cleanTg.ifEmpty { null }))) {
                     is ApiResult.Error -> {
                         _uiState.update {
-                            it.copy(isTestingTelegram = false, snackbarMessage = saveRes.message)
+                            it.copy(isTestingTelegram = false, snackbarMessage = saveRes.message, snackbarNonce = it.snackbarNonce + 1)
                         }
                         return@launch
                     }
@@ -1293,15 +1410,15 @@ class PohAdminViewModel(
                     it.copy(
                         isTestingTelegram = false,
                         lastTelegramTestMessage = "Pesan tes berhasil dikirim ke Telegram!",
-                        snackbarMessage = "Pesan tes Telegram berhasil dikirim"
-                    )
+                        snackbarMessage = "Pesan tes Telegram berhasil dikirim",
+                        snackbarNonce = it.snackbarNonce + 1)
                 }
                 is ApiResult.Error -> _uiState.update {
                     it.copy(
                         isTestingTelegram = false,
                         lastTelegramTestMessage = null,
-                        snackbarMessage = res.message
-                    )
+                        snackbarMessage = res.message,
+                        snackbarNonce = it.snackbarNonce + 1)
                 }
             }
         }
@@ -1311,6 +1428,8 @@ class PohAdminViewModel(
     // SCREEN 7: PEMBAYARAN (GET / PUT full PaymentSettings)
     // =========================================================================
     fun loadPaymentSettings() {
+        // S5: jangan tumpuk muat pengaturan pembayaran bila satu sudah berjalan.
+        if (_uiState.value.isPaymentLoading) return
         viewModelScope.launch {
             _uiState.update { it.copy(isPaymentLoading = true) }
             when (val res = repository.getPaymentSettings()) {
@@ -1318,7 +1437,7 @@ class PohAdminViewModel(
                     it.copy(isPaymentLoading = false, paymentSettings = res.data)
                 }
                 is ApiResult.Error -> _uiState.update {
-                    it.copy(isPaymentLoading = false, snackbarMessage = res.message)
+                    it.copy(isPaymentLoading = false, snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
                 }
             }
         }
@@ -1331,14 +1450,18 @@ class PohAdminViewModel(
                 .take(10)
         )
         viewModelScope.launch {
-            _uiState.update { it.copy(isMutating = true) }
+            beginMutation(MUT_PAYMENT)
             when (val res = repository.updatePaymentSettings(sanitized)) {
                 is ApiResult.Success -> {
-                    _uiState.update { it.copy(isMutating = false, snackbarMessage = successMessage) }
+                    endMutation(MUT_PAYMENT)
+                    _uiState.update { it.copy(snackbarMessage = successMessage, snackbarNonce = it.snackbarNonce + 1) }
                     loadPaymentSettings()
                 }
-                is ApiResult.Error -> _uiState.update {
-                    it.copy(isMutating = false, snackbarMessage = res.message)
+                is ApiResult.Error -> {
+                    endMutation(MUT_PAYMENT)
+                    _uiState.update {
+                        it.copy(snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
+                    }
                 }
             }
         }
@@ -1346,24 +1469,31 @@ class PohAdminViewModel(
 
     fun uploadQrisImageAndSave(context: Context, uri: Uri) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isMutating = true) }
+            beginMutation(MUT_PAYMENT)
             when (val uploadRes = repository.uploadImage(context, uri)) {
                 is ApiResult.Success -> {
                     val full = _uiState.value.paymentSettings.copy(qrisImageUrl = uploadRes.data)
                     when (val putRes = repository.updatePaymentSettings(full)) {
                         is ApiResult.Success -> {
+                            endMutation(MUT_PAYMENT)
                             _uiState.update {
-                                it.copy(isMutating = false, snackbarMessage = "Gambar QRIS diperbarui")
+                                it.copy(snackbarMessage = "Gambar QRIS diperbarui", snackbarNonce = it.snackbarNonce + 1)
                             }
                             loadPaymentSettings()
                         }
-                        is ApiResult.Error -> _uiState.update {
-                            it.copy(isMutating = false, snackbarMessage = putRes.message)
+                        is ApiResult.Error -> {
+                            endMutation(MUT_PAYMENT)
+                            _uiState.update {
+                                it.copy(snackbarMessage = putRes.message, snackbarNonce = it.snackbarNonce + 1)
+                            }
                         }
                     }
                 }
-                is ApiResult.Error -> _uiState.update {
-                    it.copy(isMutating = false, snackbarMessage = uploadRes.message)
+                is ApiResult.Error -> {
+                    endMutation(MUT_PAYMENT)
+                    _uiState.update {
+                        it.copy(snackbarMessage = uploadRes.message, snackbarNonce = it.snackbarNonce + 1)
+                    }
                 }
             }
         }
@@ -1373,6 +1503,8 @@ class PohAdminViewModel(
     // SCREEN 8: TIPE PESANAN (GET / PUT admin/order-types)
     // =========================================================================
     fun loadOrderTypes() {
+        // S5: jangan tumpuk muat tipe pesanan bila satu sudah berjalan.
+        if (_uiState.value.isOrderTypesLoading) return
         viewModelScope.launch {
             _uiState.update { it.copy(isOrderTypesLoading = true) }
             when (val res = repository.getOrderTypes()) {
@@ -1380,7 +1512,7 @@ class PohAdminViewModel(
                     it.copy(isOrderTypesLoading = false, orderTypesState = res.data)
                 }
                 is ApiResult.Error -> _uiState.update {
-                    it.copy(isOrderTypesLoading = false, snackbarMessage = res.message)
+                    it.copy(isOrderTypesLoading = false, snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
                 }
             }
         }
@@ -1394,16 +1526,20 @@ class PohAdminViewModel(
             return
         }
         viewModelScope.launch {
-            _uiState.update { it.copy(isMutating = true) }
+            beginMutation(MUT_ORDER_TYPES)
             when (val res = repository.updateOrderTypes(filtered)) {
                 is ApiResult.Success -> {
+                    endMutation(MUT_ORDER_TYPES)
                     _uiState.update {
-                        it.copy(isMutating = false, snackbarMessage = "Tipe pesanan disimpan")
+                        it.copy(snackbarMessage = "Tipe pesanan disimpan", snackbarNonce = it.snackbarNonce + 1)
                     }
                     loadOrderTypes()
                 }
-                is ApiResult.Error -> _uiState.update {
-                    it.copy(isMutating = false, snackbarMessage = res.message)
+                is ApiResult.Error -> {
+                    endMutation(MUT_ORDER_TYPES)
+                    _uiState.update {
+                        it.copy(snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
+                    }
                 }
             }
         }
@@ -1413,6 +1549,8 @@ class PohAdminViewModel(
     // SCREEN 9: LAPORAN (GET admin/laporan?range=)
     // =========================================================================
     fun loadLaporan(period: ReportPeriod = _uiState.value.reportPeriod) {
+        // S5: jangan tumpuk muat laporan untuk periode yang sama.
+        if (_uiState.value.isReportLoading && period == _uiState.value.reportPeriod) return
         viewModelScope.launch {
             _uiState.update { it.copy(isReportLoading = true, reportPeriod = period) }
             when (val res = repository.getLaporan(range = period.apiRange, page = 1, limit = 500)) {
@@ -1420,7 +1558,7 @@ class PohAdminViewModel(
                     it.copy(isReportLoading = false, laporan = res.data)
                 }
                 is ApiResult.Error -> _uiState.update {
-                    it.copy(isReportLoading = false, snackbarMessage = res.message)
+                    it.copy(isReportLoading = false, snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
                 }
             }
         }
@@ -1430,6 +1568,8 @@ class PohAdminViewModel(
     // SCREEN 11: TAGIHAN (GET admin/billing & POST admin/billing/proof)
     // =========================================================================
     fun loadBilling() {
+        // S5: jangan tumpuk muat tagihan bila satu sudah berjalan.
+        if (_uiState.value.isBillingLoading) return
         viewModelScope.launch {
             _uiState.update { it.copy(isBillingLoading = true) }
             when (val res = repository.getBilling(page = 1, limit = 100)) {
@@ -1437,7 +1577,7 @@ class PohAdminViewModel(
                     it.copy(isBillingLoading = false, billing = res.data)
                 }
                 is ApiResult.Error -> _uiState.update {
-                    it.copy(isBillingLoading = false, snackbarMessage = res.message)
+                    it.copy(isBillingLoading = false, snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
                 }
             }
         }
@@ -1445,19 +1585,22 @@ class PohAdminViewModel(
 
     fun uploadBillingProof(context: Context, invoiceId: String, uri: Uri) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isMutating = true) }
+            beginMutation(MUT_BILLING_PROOF)
             when (val res = repository.uploadBillingProof(context, invoiceId, uri)) {
                 is ApiResult.Success -> {
+                    endMutation(MUT_BILLING_PROOF)
                     _uiState.update {
                         it.copy(
-                            isMutating = false,
-                            snackbarMessage = "Bukti bayar diunggah. Cek AI berjalan di latar belakang."
-                        )
+                            snackbarMessage = "Bukti bayar diunggah. Cek AI berjalan di latar belakang.",
+                            snackbarNonce = it.snackbarNonce + 1)
                     }
                     loadBilling()
                 }
-                is ApiResult.Error -> _uiState.update {
-                    it.copy(isMutating = false, snackbarMessage = res.message)
+                is ApiResult.Error -> {
+                    endMutation(MUT_BILLING_PROOF)
+                    _uiState.update {
+                        it.copy(snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
+                    }
                 }
             }
         }

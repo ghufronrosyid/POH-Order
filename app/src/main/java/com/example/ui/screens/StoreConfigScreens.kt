@@ -99,6 +99,7 @@ import com.example.ui.theme.SubScreenTopBar
 import com.example.ui.theme.rememberIsListScrolled
 import com.example.util.PohAdminUtils
 import com.example.viewmodel.PohAdminUiState
+import com.example.viewmodel.PohAdminViewModel
 
 // ============================================================================
 // SCREEN 6: PROFIL TOKO (GET / PATCH admin/pengaturan + multipart upload-image)
@@ -264,7 +265,7 @@ fun ProfilTokoScreen(
                     GlassPrimaryButton(
                         text = "Simpan Profil Toko",
                         icon = PohIcons.Check,
-                        enabled = !state.isMutating && name.isNotBlank(),
+                        enabled = !state.isMutatingAction(PohAdminViewModel.MUT_PROFILE) && name.isNotBlank(),
                         modifier = Modifier.fillMaxWidth(),
                         tag = "save_store_profile_button",
                         onClick = { onSave(context, name, phone, address, localLogoUri) }
@@ -281,7 +282,7 @@ fun ProfilTokoScreen(
             modifier = Modifier.align(Alignment.TopCenter)
         )
         GlassOverlayLoadingBar(
-            visible = state.isProfileLoading || state.isMutating,
+            visible = state.isProfileLoading || state.isMutatingAction(PohAdminViewModel.MUT_PROFILE),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = 64.dp)
@@ -539,7 +540,7 @@ fun PembayaranScreen(
                                 GlassPrimaryButton(
                                     text = "Tambah Rekening Bank",
                                     icon = PohIcons.Plus,
-                                    enabled = !state.isMutating,
+                                    enabled = !state.isMutatingAction(PohAdminViewModel.MUT_PAYMENT),
                                     modifier = Modifier.fillMaxWidth(),
                                     tag = "add_bank_account_button",
                                     onClick = {
@@ -631,7 +632,7 @@ fun PembayaranScreen(
             modifier = Modifier.align(Alignment.TopCenter)
         )
         GlassOverlayLoadingBar(
-            visible = state.isPaymentLoading || state.isMutating,
+            visible = state.isPaymentLoading || state.isMutatingAction(PohAdminViewModel.MUT_PAYMENT),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = 64.dp)
@@ -816,7 +817,7 @@ fun TipePesananScreen(
                 GlassPrimaryButton(
                     text = "Simpan Tipe Pesanan",
                     icon = PohIcons.Check,
-                    enabled = !state.isMutating && selectedList.isNotEmpty(),
+                    enabled = !state.isMutatingAction(PohAdminViewModel.MUT_ORDER_TYPES) && selectedList.isNotEmpty(),
                     modifier = Modifier.fillMaxWidth(),
                     tag = "save_order_types_button",
                     onClick = { onSave(selectedList) }
@@ -832,7 +833,7 @@ fun TipePesananScreen(
             modifier = Modifier.align(Alignment.TopCenter)
         )
         GlassOverlayLoadingBar(
-            visible = state.isOrderTypesLoading || state.isMutating,
+            visible = state.isOrderTypesLoading || state.isMutatingAction(PohAdminViewModel.MUT_ORDER_TYPES),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = 64.dp)

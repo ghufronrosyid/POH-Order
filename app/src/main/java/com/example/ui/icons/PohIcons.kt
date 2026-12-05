@@ -573,20 +573,6 @@ object PohIcons {
         }
     }
 
-    val ZoomOut: ImageVector by lazy {
-        strokeIcon("ZoomOut") {
-            strokePath {
-                moveTo(11f, 3.5f)
-                arcTo(7.5f, 7.5f, 0f, true, false, 11f, 18.5f)
-                arcTo(7.5f, 7.5f, 0f, true, false, 11f, 3.5f)
-                moveTo(20.5f, 20.5f)
-                lineTo(16.5f, 16.5f)
-                moveTo(8f, 11f)
-                horizontalLineTo(14f)
-            }
-        }
-    }
-
     val Printer: ImageVector by lazy {
         strokeIcon("Printer") {
             strokePath {
@@ -826,27 +812,6 @@ object PohIcons {
                 moveTo(8.5f, 12.2f)
                 lineTo(10.8f, 14.5f)
                 lineTo(15.8f, 9.5f)
-            }
-        }
-    }
-
-    val Sliders: ImageVector by lazy {
-        strokeIcon("Sliders") {
-            strokePath {
-                moveTo(4f, 7f)
-                horizontalLineTo(14f)
-                moveTo(18f, 7f)
-                horizontalLineTo(20f)
-                moveTo(16f, 5f)
-                arcTo(2f, 2f, 0f, true, false, 16f, 9f)
-                arcTo(2f, 2f, 0f, true, false, 16f, 5f)
-                moveTo(4f, 17f)
-                horizontalLineTo(7f)
-                moveTo(11f, 17f)
-                horizontalLineTo(20f)
-                moveTo(9f, 15f)
-                arcTo(2f, 2f, 0f, true, false, 9f, 19f)
-                arcTo(2f, 2f, 0f, true, false, 9f, 15f)
             }
         }
     }

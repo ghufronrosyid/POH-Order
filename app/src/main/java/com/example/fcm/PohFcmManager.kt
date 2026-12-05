@@ -204,8 +204,11 @@ object PohFcmManager {
                     Log.d(TAG, "User not logged in; deferred FCM token registration until login")
                     return@launch
                 }
-                postTokenToBackend(token)
-                sessionTokenSynced.set(true)
+                // S3: hanya tandai "synced" bila POST benar-benar berhasil —
+                // bila gagal, biarkan flag false agar sync berikutnya mencoba lagi.
+                if (postTokenToBackend(token)) {
+                    sessionTokenSynced.set(true)
+                }
             } catch (t: Throwable) {
                 Log.w(TAG, "Silent FCM onNewToken registration failed", t)
             }

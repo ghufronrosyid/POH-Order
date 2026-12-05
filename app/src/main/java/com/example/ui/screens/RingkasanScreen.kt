@@ -122,6 +122,7 @@ import com.example.ui.theme.formatRupiah
 import com.example.ui.theme.formatRupiahCompact
 import com.example.ui.theme.rememberIsListScrolled
 import com.example.viewmodel.PohAdminUiState
+import com.example.viewmodel.PohAdminViewModel
 
 @Composable
 fun RingkasanScreen(
@@ -394,7 +395,7 @@ fun RingkasanScreen(
             )
             Surface(
                 onClick = onToggleStoreOpen,
-                enabled = !state.isMutating,
+                enabled = !state.isMutatingAction(PohAdminViewModel.MUT_STORE_OPEN),
                 shape = RoundedCornerShape(50),
                 color = openBg,
                 border = BorderStroke(1.dp, openColor.copy(alpha = 0.5f)),
@@ -473,7 +474,7 @@ fun RingkasanScreen(
         }
 
         GlassOverlayLoadingBar(
-            visible = state.isMutating,
+            visible = state.isMutatingAction(PohAdminViewModel.MUT_STORE_OPEN),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = 64.dp)

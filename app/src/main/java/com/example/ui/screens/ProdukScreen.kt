@@ -103,6 +103,7 @@ import com.example.ui.theme.ThemeModeToggleButton
 import com.example.ui.theme.formatRupiah
 import com.example.ui.theme.rememberIsListScrolled
 import com.example.viewmodel.PohAdminUiState
+import com.example.viewmodel.PohAdminViewModel
 
 private enum class ProductStockFilter(val label: String) {
     ALL("Semua Status"),
@@ -312,7 +313,7 @@ fun ProdukScreen(
         }
 
         GlassOverlayLoadingBar(
-            visible = state.isMutating,
+            visible = state.isMutatingAction(PohAdminViewModel.MUT_PRODUCT, PohAdminViewModel.MUT_CATEGORY),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = 64.dp)

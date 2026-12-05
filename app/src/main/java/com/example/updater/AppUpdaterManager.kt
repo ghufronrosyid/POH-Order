@@ -12,6 +12,7 @@ import androidx.core.content.FileProvider
 import com.example.BuildConfig
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -29,6 +30,7 @@ import okhttp3.Request
 import java.io.File
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.zip.ZipFile
 
 enum class UpdatePhase {
     IDLE,
@@ -466,7 +468,9 @@ object AppUpdaterManager {
                                     expectedFile = expectedFile,
                                     localUriString = if (localUriIdx >= 0) cursor.getString(localUriIdx) else null
                                 )
-                                if (resolvedFile != null && resolvedFile.exists() && resolvedFile.length() > 0L) {
+                                // S9: verifikasi integritas sebelum instal (ukuran +
+                                // struktur ZIP/APK) — jangan instal file rusak.
+                                if (resolvedFile != null && isValidApkFile(resolvedFile, effectiveTotal)) {
                                     val finalSize = resolvedFile.length()
                                     _uiState.update {
                                         it.copy(
@@ -490,7 +494,7 @@ object AppUpdaterManager {
                                     _uiState.update {
                                         it.copy(
                                             phase = UpdatePhase.ERROR,
-                                            errorMessage = "File APK hasil unduhan tidak lengkap. Silakan coba lagi."
+                                            errorMessage = "File APK hasil unduhan tidak lengkap atau rusak. Silakan coba lagi."
                                         )
                                     }
                                 }
@@ -518,6 +522,10 @@ object AppUpdaterManager {
                     shouldStop = true
                 }
             } catch (t: Throwable) {
+                // S8: CancellationException JANGAN ditelan — pembatalan
+                // (mis. dismissUpdate) harus menghentikan polling, bukan
+                // malah dilaporkan sebagai error koneksi.
+                if (t is CancellationException) throw t
                 Log.w(TAG, "Error polling DownloadManager", t)
                 _uiState.update {
                     it.copy(
@@ -530,6 +538,29 @@ object AppUpdaterManager {
 
             if (shouldStop) break
             delay(300L)
+        }
+    }
+
+    /**
+     * S9: verifikasi integritas APK hasil unduhan sebelum instal. File harus
+     * berukuran sesuai ukuran aset rilis (bila diketahui) DAN berupa ZIP valid
+     * yang memuat AndroidManifest.xml — menangkap unduhan terpotong/rusak.
+     * Installer sistem sendiri hanya memvalidasi tanda tangan, bukan
+     * kelengkapan unduhan, jadi cek ini lapisan pertahanan pertamanya.
+     */
+    private fun isValidApkFile(file: File, expectedSizeBytes: Long): Boolean {
+        if (!file.exists() || file.length() <= 0L) return false
+        if (expectedSizeBytes > 0L && file.length() != expectedSizeBytes) {
+            Log.w(TAG, "APK size mismatch: got ${file.length()}, expected $expectedSizeBytes")
+            return false
+        }
+        return try {
+            ZipFile(file).use { zip ->
+                zip.getEntry("AndroidManifest.xml") != null
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Downloaded APK is not a valid ZIP", e)
+            false
         }
     }
 

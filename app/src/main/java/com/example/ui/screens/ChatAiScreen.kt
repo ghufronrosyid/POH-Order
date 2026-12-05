@@ -101,6 +101,7 @@ import com.example.ui.theme.SubScreenTopBar
 import com.example.ui.theme.ThemeModeToggleButton
 import com.example.ui.theme.rememberIsListScrolled
 import com.example.viewmodel.PohAdminUiState
+import com.example.viewmodel.PohAdminViewModel
 
 @Composable
 fun ChatAiScreen(
@@ -297,7 +298,7 @@ fun ChatAiScreen(
                 }
 
                 GlassOverlayLoadingBar(
-                    visible = state.isMutating,
+                    visible = state.isMutatingAction(PohAdminViewModel.MUT_CHAT, PohAdminViewModel.MUT_FAQ),
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(top = 64.dp)

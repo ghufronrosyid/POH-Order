@@ -116,6 +116,7 @@ import com.example.ui.theme.ThemeModeToggleButton
 import com.example.ui.theme.formatRupiah
 import com.example.ui.theme.rememberIsListScrolled
 import com.example.viewmodel.PohAdminUiState
+import com.example.viewmodel.PohAdminViewModel
 
 @Composable
 fun VerifikasiScreen(
@@ -181,7 +182,7 @@ fun VerifikasiScreen(
             items(state.verificationOrders, key = { it.id }) { order ->
                 VerificationOrderCard(
                     order = order,
-                    isMutating = state.isMutating,
+                    isMutating = state.isMutatingAction(PohAdminViewModel.MUT_ORDER_STATUS),
                     onRefreshAi = onRefresh,
                     onZoomProof = { zoomOrder = order },
                     onApprove = { onApprove(order.id) },
@@ -214,7 +215,7 @@ fun VerifikasiScreen(
         }
 
         GlassOverlayLoadingBar(
-            visible = state.isMutating,
+            visible = state.isMutatingAction(PohAdminViewModel.MUT_ORDER_STATUS),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = 64.dp)

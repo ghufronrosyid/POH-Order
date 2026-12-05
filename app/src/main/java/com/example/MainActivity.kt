@@ -259,7 +259,9 @@ fun PohOrderAdminApp(
         }
     }
 
-    LaunchedEffect(state.snackbarMessage) {
+    // S7: keyed by nonce (bukan teks pesan) agar pesan identik yang
+    // datang berturut-turut tetap memicu tampil ulang.
+    LaunchedEffect(state.snackbarNonce) {
         val msg = state.snackbarMessage
         if (msg != null) {
             // Jeda singkat agar dialog yang sedang ditutup sempat hilang dulu.

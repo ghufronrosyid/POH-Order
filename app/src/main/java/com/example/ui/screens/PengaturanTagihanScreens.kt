@@ -122,6 +122,7 @@ import com.example.util.CoordinateParser
 import com.example.util.OrderAlertNotifier
 import com.example.util.PohAdminUtils
 import com.example.viewmodel.PohAdminUiState
+import com.example.viewmodel.PohAdminViewModel
 import java.util.Locale
 
 // ============================================================================
@@ -657,7 +658,7 @@ fun PengaturanScreen(
             GlassPrimaryButton(
                 text = "Simpan Semua Pengaturan",
                 icon = PohIcons.Check,
-                enabled = !state.isMutating,
+                enabled = !state.isMutatingAction(PohAdminViewModel.MUT_SETTINGS),
                 modifier = Modifier.fillMaxWidth(),
                 tag = "save_settings_button",
                 onClick = {
@@ -682,7 +683,7 @@ fun PengaturanScreen(
             modifier = Modifier.align(Alignment.TopCenter)
         )
         GlassOverlayLoadingBar(
-            visible = state.isProfileLoading || state.isMutating,
+            visible = state.isProfileLoading || state.isMutatingAction(PohAdminViewModel.MUT_SETTINGS),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = 64.dp)
@@ -834,7 +835,7 @@ fun TagihanScreen(
                         invoice = topInvoice,
                         packageName = billing.tenant.packageName,
                         paymentMethods = activeMethods,
-                        isMutating = state.isMutating,
+                        isMutating = state.isMutatingAction(PohAdminViewModel.MUT_BILLING_PROOF),
                         onRefresh = onRefresh,
                         onZoomProof = { url ->
                             zoomPreview = Triple(topInvoice.periodLabel ?: topInvoice.period, url, topInvoice.aiCheckResult)
@@ -870,7 +871,7 @@ fun TagihanScreen(
             }
         )
         GlassOverlayLoadingBar(
-            visible = state.isMutating,
+            visible = state.isMutatingAction(PohAdminViewModel.MUT_BILLING_PROOF),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = 64.dp)
