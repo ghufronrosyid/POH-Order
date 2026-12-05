@@ -596,3 +596,12 @@ data class MarkNotificationsReadRequest(
     val all: Boolean? = null,
     val ids: List<String>? = null
 )
+
+// ============================================================================
+// Device Token (FCM) DTOs
+// ============================================================================
+data class DeviceTokenRequest(
+    val token: String,
+    val platform: String = "android",
+    val appVersion: String? = null
+)
