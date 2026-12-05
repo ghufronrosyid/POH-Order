@@ -21,10 +21,13 @@ jobs:
         with:
           gradle-version: 9.3.1
 
-      # debug.keystore is git-ignored; restore the shared one from the repo secret
+      # debug.keystore is git-ignored; the encrypted keystore is committed as
+      # debug.keystore.enc.b64 (AES-256, unlocked with the passphrase secret),
       # so every CI build signs with the same key (in-place updates keep working).
       - name: Restore debug keystore
-        run: echo "${{ secrets.DEBUG_KEYSTORE_BASE64 }}" | base64 -d > debug.keystore
+        run: |
+          base64 -d debug.keystore.enc.b64 > debug.keystore.enc
+          openssl enc -d -aes-256-cbc -pbkdf2 -in debug.keystore.enc -out debug.keystore -pass pass:"${{ secrets.DEBUG_KEYSTORE_PASSPHRASE }}"
 
       - name: Build debug APK
         run: gradle assembleDebug
@@ -49,10 +52,13 @@ jobs:
         with:
           gradle-version: 9.3.1
 
-      # debug.keystore is git-ignored; restore the shared one from the repo secret
+      # debug.keystore is git-ignored; the encrypted keystore is committed as
+      # debug.keystore.enc.b64 (AES-256, unlocked with the passphrase secret),
       # so every CI build signs with the same key (in-place updates keep working).
       - name: Restore debug keystore
-        run: echo "${{ secrets.DEBUG_KEYSTORE_BASE64 }}" | base64 -d > debug.keystore
+        run: |
+          base64 -d debug.keystore.enc.b64 > debug.keystore.enc
+          openssl enc -d -aes-256-cbc -pbkdf2 -in debug.keystore.enc -out debug.keystore -pass pass:"${{ secrets.DEBUG_KEYSTORE_PASSPHRASE }}"
 
       - name: Build debug APK
         run: gradle assembleDebug
@@ -69,7 +75,7 @@ jobs:
             APK admin POH Order ${{ github.ref_name }}.
 
             Build debug (ditandatangani debug key) dari commit ${{ github.sha }}.
-            Berisi perbaikan FCM: `google-services.json` di `app/` dan logout
-            menghapus token FCM.
+
+            Berisi perbaikan FCM: `google-services.json` di `app/` dan logout menghapus token FCM.
 
             Cara pasang: unduh APK di bawah, instal di HP admin, lalu login.
