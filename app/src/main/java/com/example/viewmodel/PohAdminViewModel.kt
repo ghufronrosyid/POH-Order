@@ -30,6 +30,7 @@ import com.example.data.repository.PohOrderRepository
 import com.example.fcm.PohFcmManager
 import com.example.util.OrderAlertNotifier
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,6 +50,9 @@ data class PohAdminUiState(
     val isLoggingIn: Boolean = false,
     val loginError: String? = null,
     val isChangingPassword: Boolean = false,
+    /** Error ganti password — ditampilkan INLINE di dalam dialog (bukan snackbar),
+     *  karena snackbar tertutup jendela Dialog saat dialog masih terbuka. */
+    val passwordChangeError: String? = null,
 
     // Navigation
     val currentTab: BottomTab = BottomTab.RINGKASAN,
@@ -351,18 +355,21 @@ class PohAdminViewModel(
 
     fun changePassword(currentPassword: String, newPassword: String, onSuccess: () -> Unit) {
         if (currentPassword.isBlank()) {
-            showMessage("Password saat ini wajib diisi")
+            _uiState.update { it.copy(passwordChangeError = "Password saat ini wajib diisi") }
             return
         }
         if (newPassword.length < 8) {
-            showMessage("Password baru minimal 8 karakter")
+            _uiState.update { it.copy(passwordChangeError = "Password baru minimal 8 karakter") }
             return
         }
         viewModelScope.launch {
-            _uiState.update { it.copy(isChangingPassword = true) }
+            _uiState.update { it.copy(isChangingPassword = true, passwordChangeError = null) }
             when (val res = repository.changePassword(currentPassword, newPassword)) {
                 is ApiResult.Success -> {
+                    // Tutup dialog dulu, beri jeda hingga jendela dialog hilang,
+                    // baru tampilkan snackbar — kalau tidak, snackbar tertutup dialog.
                     onSuccess()
+                    delay(350)
                     _uiState.value = PohAdminUiState(
                         authStatus = AuthStatus.UNAUTHENTICATED,
                         loginError = null,
@@ -373,12 +380,17 @@ class PohAdminViewModel(
                     _uiState.update {
                         it.copy(
                             isChangingPassword = false,
-                            snackbarMessage = res.message
+                            passwordChangeError = res.message
                         )
                     }
                 }
             }
         }
+    }
+
+    /** Bersihkan error ganti password (dipanggil saat dialog dibuka/ditutup). */
+    fun clearPasswordChangeError() {
+        _uiState.update { it.copy(passwordChangeError = null) }
     }
 
     // =========================================================================

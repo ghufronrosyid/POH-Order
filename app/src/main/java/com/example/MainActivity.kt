@@ -262,6 +262,11 @@ fun PohOrderAdminApp(
     LaunchedEffect(state.snackbarMessage) {
         val msg = state.snackbarMessage
         if (msg != null) {
+            // Jeda singkat agar dialog yang sedang ditutup sempat hilang dulu.
+            // SnackbarHost ada di konten utama, sedangkan Dialog adalah window
+            // terpisah DI ATAS konten — snackbar yang muncul selagi dialog
+            // masih menutup akan tertutup dialog dan tidak kelihatan.
+            delay(350)
             snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
             viewModel.clearSnackbar()
         }
@@ -535,6 +540,7 @@ private fun MainScreenContent(
                     state = state,
                     onNavigate = viewModel::openMoreScreen,
                     onChangePassword = viewModel::changePassword,
+                    onClearPasswordError = viewModel::clearPasswordChangeError,
                     onReplayIntro = onReplayIntro,
                     onLogout = viewModel::logout,
                     onShowMessage = viewModel::showMessage,

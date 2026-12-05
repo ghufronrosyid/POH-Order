@@ -102,6 +102,7 @@ fun LainnyaMenuScreen(
     state: PohAdminUiState,
     onNavigate: (MoreScreen) -> Unit,
     onChangePassword: (String, String, () -> Unit) -> Unit,
+    onClearPasswordError: () -> Unit = {},
     onReplayIntro: () -> Unit,
     onLogout: (Context) -> Unit,
     onShowMessage: (String) -> Unit = {},
@@ -420,7 +421,11 @@ fun LainnyaMenuScreen(
     if (showPasswordDialog) {
         ChangePasswordDialog(
             isBusy = state.isChangingPassword,
-            onDismiss = { showPasswordDialog = false },
+            error = state.passwordChangeError,
+            onDismiss = {
+                showPasswordDialog = false
+                onClearPasswordError()
+            },
             onSubmit = { current, next ->
                 onChangePassword(current, next) {
                     showPasswordDialog = false
@@ -465,6 +470,7 @@ fun LainnyaMenuScreen(
 @Composable
 private fun ChangePasswordDialog(
     isBusy: Boolean,
+    error: String? = null,
     onDismiss: () -> Unit,
     onSubmit: (String, String) -> Unit
 ) {
@@ -472,6 +478,16 @@ private fun ChangePasswordDialog(
     var newPassword by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
     val mismatch = confirmPassword.isNotEmpty() && newPassword != confirmPassword
+    // Validasi inline (di dalam dialog) — JANGAN via snackbar, karena snackbar
+    // tertutup jendela Dialog saat dialog masih terbuka.
+    val currentBlank = currentPassword.isBlank()
+    val newTooShort = newPassword.isNotEmpty() && newPassword.length < 8
+    val inlineError: String? = when {
+        error != null -> error
+        mismatch -> "Konfirmasi password tidak cocok"
+        newTooShort -> "Password baru minimal 8 karakter"
+        else -> null
+    }
 
     PohGlassDialog(
         onDismissRequest = onDismiss,
@@ -484,7 +500,7 @@ private fun ChangePasswordDialog(
             GlassPrimaryButton(
                 text = "Ubah Password",
                 icon = PohIcons.Check,
-                enabled = !isBusy && currentPassword.isNotBlank() && newPassword.length >= 6 && !mismatch && confirmPassword.isNotEmpty(),
+                enabled = !isBusy && !currentBlank && newPassword.length >= 8 && !mismatch && confirmPassword.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth(),
                 onClick = { onSubmit(currentPassword, newPassword) }
             )
@@ -503,16 +519,16 @@ private fun ChangePasswordDialog(
         PasswordInputField(
             value = newPassword,
             onValueChange = { newPassword = it },
-            label = "Password Baru (min 6 karakter)"
+            label = "Password Baru (min 8 karakter)"
         )
         PasswordInputField(
             value = confirmPassword,
             onValueChange = { confirmPassword = it },
             label = "Konfirmasi Password Baru"
         )
-        if (mismatch) {
+        if (inlineError != null) {
             Text(
-                text = "Konfirmasi password tidak cocok",
+                text = inlineError,
                 style = MaterialTheme.typography.bodySmall,
                 color = PohDanger
             )
