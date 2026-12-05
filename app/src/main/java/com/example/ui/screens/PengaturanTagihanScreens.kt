@@ -69,6 +69,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.model.AiFlag
+import com.example.data.model.BillingPaymentMethod
 import com.example.data.model.Invoice
 import com.example.data.model.InvoiceStatus
 import com.example.data.model.ProofResult
