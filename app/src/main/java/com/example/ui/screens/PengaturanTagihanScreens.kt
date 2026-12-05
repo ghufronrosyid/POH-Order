@@ -762,7 +762,7 @@ fun TagihanScreen(
     state: PohAdminUiState,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
-    onUploadProof: (Context, String, Uri) -> Unit,
+    onUploadProof: (Context, List<String>, Uri) -> Unit,
     onShowMessage: (String) -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
@@ -771,26 +771,42 @@ fun TagihanScreen(
     val clipboardManager = LocalClipboardManager.current
     val haptic = LocalHapticFeedback.current
 
-    var pendingInvoiceId by remember { mutableStateOf<String?>(null) }
+    var pendingInvoiceIds by remember { mutableStateOf<List<String>?>(null) }
     var zoomPreview by remember { mutableStateOf<Triple<String, String, ProofResult?>?>(null) }
 
     val proofPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        val invId = pendingInvoiceId
-        if (uri != null && invId != null) {
-            onUploadProof(context, invId, uri)
+        val invIds = pendingInvoiceIds
+        if (uri != null && !invIds.isNullOrEmpty()) {
+            onUploadProof(context, invIds, uri)
         }
-        pendingInvoiceId = null
+        pendingInvoiceIds = null
     }
 
-    // Hanya tagihan bulanan (Langganan) yang ditampilkan — tagihan SETUP
-    // tidak perlu tampil di menu ini.
-    val monthlyInvoices = billing.invoices.filter { it.kind != "SETUP" }
+    // Hanya tagihan bulanan (Langganan) yang BELUM LUNAS yang ditampilkan —
+    // tagihan SETUP dan yang sudah LUNAS tidak perlu tampil di menu ini.
+    val unpaidMonthly = billing.invoices
+        .filter { it.kind != "SETUP" && it.statusEnum != InvoiceStatus.LUNAS }
+        .sortedBy { it.period }
 
-    val totalUnpaid = monthlyInvoices
-        .filter { it.statusEnum == InvoiceStatus.BELUM_LUNAS }
-        .sumOf { it.amount.toLong() }
+    // Sistem totalan: bulan-bulan yang masih BELUM_LUNAS digabung jadi SATU
+    // pembayaran (rentang Bulan A – Bulan B + total). Yang sudah upload
+    // bukti (MENUNGGU_VERIFIKASI) dikelompokkan per bukti yang sama.
+    val billingGroups: List<List<Invoice>> = run {
+        val pending = unpaidMonthly.filter { it.statusEnum == InvoiceStatus.BELUM_LUNAS }
+        val verifying = unpaidMonthly
+            .filter { it.statusEnum == InvoiceStatus.MENUNGGU_VERIFIKASI }
+            .groupBy { it.proofUrl ?: it.id }
+            .values
+            .map { it.sortedBy { inv -> inv.period } }
+        val groups = mutableListOf<List<Invoice>>()
+        if (pending.isNotEmpty()) groups.add(pending)
+        groups.addAll(verifying)
+        groups
+    }
+
+    val totalUnpaid = unpaidMonthly.sumOf { it.amount.toLong() }
 
     val activeMethods = billing.paymentMethods
         .filter { it.isActive }
@@ -950,25 +966,26 @@ fun TagihanScreen(
             }
         }
 
-        if (monthlyInvoices.isEmpty() && !state.isBillingLoading) {
+        if (billingGroups.isEmpty() && !state.isBillingLoading) {
             item {
                 GlassEmptyState(
                     icon = PohIcons.Money,
                     title = "Belum Ada Tagihan",
-                    subtitle = "Tagihan langganan bulanan akan tampil di sini."
+                    subtitle = "Tagihan langganan bulanan yang belum lunas akan tampil di sini."
                 )
             }
         } else {
-            items(monthlyInvoices, key = { it.id }) { invoice ->
+            items(billingGroups, key = { it.first().id }) { group ->
                 BillingInvoiceCard(
-                    invoice = invoice,
+                    invoices = group,
                     isMutating = state.isMutating,
                     onRefresh = onRefresh,
                     onZoomProof = { url ->
-                        zoomPreview = Triple(invoice.periodLabel ?: invoice.period, url, invoice.aiCheckResult)
+                        val rep = group.firstOrNull { it.aiCheckResult != null } ?: group.first()
+                        zoomPreview = Triple(rep.periodLabel ?: rep.period, url, rep.aiCheckResult)
                     },
                     onUploadClick = {
-                        pendingInvoiceId = invoice.id
+                        pendingInvoiceIds = group.map { it.id }
                         proofPicker.launch(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
@@ -1013,20 +1030,36 @@ fun TagihanScreen(
 
 @Composable
 private fun BillingInvoiceCard(
-    invoice: Invoice,
+    invoices: List<Invoice>,
     isMutating: Boolean,
     onRefresh: () -> Unit,
     onZoomProof: (String) -> Unit,
     onUploadClick: () -> Unit
 ) {
-    val st = invoice.statusEnum
+    // Grup totalan: 1 invoice = 1 bulan biasa; >1 = gabungan
+    // "Bulan A – Bulan B" + total. Grup selalu homogen: semua BELUM_LUNAS
+    // atau semua MENUNGGU_VERIFIKASI berbagi satu bukti.
+    val sorted = invoices.sortedBy { it.period }
+    val first = sorted.first()
+    val last = sorted.last()
+    val isGroup = sorted.size > 1
+    val st = first.statusEnum
+    val totalAmount = sorted.sumOf { it.amount.toLong() }
+    val titleText = if (isGroup) {
+        "Langganan ${first.periodLabel ?: first.period} – ${last.periodLabel ?: last.period}"
+    } else {
+        first.periodLabel ?: "Langganan ${first.period}"
+    }
+    val topRowText = if (isGroup) "${sorted.size} bulan" else first.period
+    val maxOverdue = sorted.maxOfOrNull { it.overdueDays ?: 0 } ?: 0
+    val earliestDue = sorted.minByOrNull { it.dueDate }?.dueDate.orEmpty()
     val (statusColor, statusBg, statusIcon) = when (st) {
         InvoiceStatus.LUNAS -> Triple(PohSuccess, PohSuccessBg, PohIcons.CheckCircle)
         InvoiceStatus.BELUM_LUNAS -> Triple(PohDanger, PohDangerBg, PohIcons.Alert)
         InvoiceStatus.MENUNGGU_VERIFIKASI -> Triple(PohWarning, PohWarningBg, PohIcons.Clock)
     }
-    val proofFullUrl = resolvePohImageUrl(invoice.proofUrl)
-    val ai = invoice.aiCheckResult
+    val proofFullUrl = resolvePohImageUrl(first.proofUrl)
+    val ai = sorted.firstOrNull { it.aiCheckResult != null }?.aiCheckResult
     val aiFlag = AiFlag.fromApi(ai?.flag)
 
     GlassCard(
@@ -1041,7 +1074,7 @@ private fun BillingInvoiceCard(
             // Semua tagihan di layar ini adalah bulanan — pill jenis tidak
             // perlu lagi (dulu: "Setup" vs "Langganan").
             Text(
-                text = invoice.period,
+                text = topRowText,
                 style = MonoMetricSmall,
                 color = PohTextMuted,
                 maxLines = 1,
@@ -1059,21 +1092,43 @@ private fun BillingInvoiceCard(
 
         Spacer(modifier = Modifier.height(10.dp))
         Text(
-            text = invoice.periodLabel ?: "Langganan ${invoice.period}",
+            text = titleText,
             style = MaterialTheme.typography.titleMedium,
             color = PohTextPrimary
         )
+        if (isGroup) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                sorted.forEach { inv ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = inv.periodLabel ?: inv.period,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PohTextSecondary
+                        )
+                        Text(
+                            text = formatRupiah(inv.amount.toLong()),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PohTextSecondary
+                        )
+                    }
+                }
+            }
+        }
         Spacer(modifier = Modifier.height(4.dp))
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Icon(PohIcons.Calendar, contentDescription = null, tint = PohTextMuted, modifier = Modifier.size(14.dp))
-            val overdueStr = invoice.overdueDays?.takeIf { it > 0 }?.let { " • Terlambat $it hari" }.orEmpty()
+            val overdueStr = maxOverdue.takeIf { it > 0 }?.let { " • Terlambat $it hari" }.orEmpty()
             Text(
-                text = "Jatuh tempo: ${formatIsoDateOnlyWib(invoice.dueDate)}$overdueStr",
+                text = "Jatuh tempo: ${formatIsoDateOnlyWib(earliestDue)}$overdueStr",
                 style = MaterialTheme.typography.bodySmall,
-                color = if ((invoice.overdueDays ?: 0) > 0 && st != InvoiceStatus.LUNAS) PohDanger else PohTextSecondary
+                color = if (maxOverdue > 0 && st != InvoiceStatus.LUNAS) PohDanger else PohTextSecondary
             )
         }
 
@@ -1084,7 +1139,7 @@ private fun BillingInvoiceCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = formatRupiah(invoice.amount.toLong()),
+                text = formatRupiah(totalAmount),
                 style = MonoMetricLarge,
                 color = PohMint,
                 fontWeight = FontWeight.Bold,
@@ -1099,7 +1154,7 @@ private fun BillingInvoiceCard(
                     text = if (proofFullUrl != null) "Ganti Bukti" else "Upload Bukti",
                     icon = PohIcons.Upload,
                     enabled = !isMutating,
-                    tag = "upload_invoice_proof_${invoice.id}",
+                    tag = "upload_invoice_proof_${first.id}",
                     onClick = onUploadClick
                 )
             }

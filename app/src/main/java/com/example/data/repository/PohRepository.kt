@@ -284,13 +284,15 @@ class PohOrderRepository(
     suspend fun getBilling(page: Int = 1, limit: Int = 100): ApiResult<BillingResponse> =
         safeCall { api.getBilling(page, limit) }
 
-    suspend fun uploadBillingProof(context: Context, invoiceId: String, uri: Uri): ApiResult<String> {
+    suspend fun uploadBillingProof(context: Context, invoiceIds: List<String>, uri: Uri): ApiResult<String> {
         val partResult = PohNetworkProvider.buildImagePart(context, uri, "proof")
         val proofPart = partResult.getOrElse { err ->
             return ApiResult.Error(err.message ?: "Gagal memproses bukti bayar")
         }
-        val invoiceIdBody = invoiceId.toRequestBody("text/plain".toMediaType())
-        return when (val res = safeCall { api.uploadBillingProof(invoiceIdBody, proofPart) }) {
+        // Daftar ID sebagai JSON array string, mis. ["id1","id2"].
+        val idsJson = org.json.JSONArray(invoiceIds).toString()
+        val invoiceIdsBody = idsJson.toRequestBody("text/plain".toMediaType())
+        return when (val res = safeCall { api.uploadBillingProof(invoiceIdsBody, proofPart) }) {
             is ApiResult.Success -> ApiResult.Success(res.data.url.orEmpty())
             is ApiResult.Error -> res
         }
