@@ -19,6 +19,7 @@ import com.example.data.model.ChatSessionsResponse
 import com.example.data.model.CreateFaqRequest
 import com.example.data.model.CreateProductRequest
 import com.example.data.model.DashboardStatsResponse
+import com.example.data.model.DeviceTokenRequest
 import com.example.data.model.FaqSingleResponse
 import com.example.data.model.FaqSuggestionActionRequest
 import com.example.data.model.FaqSuggestionsResponse
@@ -240,6 +241,9 @@ interface PohOrderApiService {
 
     @PATCH("admin/notifications")
     suspend fun markNotificationsRead(@Body body: MarkNotificationsReadRequest): Response<OkResponse>
+
+    @PUT("admin/device-token")
+    suspend fun registerDeviceToken(@Body body: DeviceTokenRequest): Response<OkResponse>
 }
 
 object PohNetworkProvider {
