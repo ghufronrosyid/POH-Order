@@ -7,6 +7,7 @@ Android admin app (Kotlin, Jetpack Compose) for managing store orders. It talks 
 - Admin login with encrypted session cookie (Android Keystore, AES-256-GCM)
 - Order list with polling every 45 seconds while the app is open
 - Order alerts, receipt printing, CSV export
+- Push notifications for new orders via Firebase Cloud Messaging (setup: `docs/FCM_SETUP.md`)
 - Image upload with validation and automatic compression
 
 ## Requirements
