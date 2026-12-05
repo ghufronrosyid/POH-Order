@@ -36,12 +36,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -78,10 +76,12 @@ import com.example.ui.theme.GlassSegmentedControl
 import com.example.ui.theme.GlassSwitch
 import com.example.ui.theme.GlassTextField
 import com.example.ui.theme.MonoMetricSmall
+import com.example.ui.theme.PohAlertTone
 import com.example.ui.theme.PohBorderGlass
 import com.example.ui.theme.PohBottomNavClearance
 import com.example.ui.theme.PohDanger
 import com.example.ui.theme.PohDangerBg
+import com.example.ui.theme.PohGlassDialog
 import com.example.ui.theme.PohGlassFill
 import com.example.ui.theme.PohGlassFillLight
 import com.example.ui.theme.PohInfo
@@ -329,31 +329,35 @@ fun ChatAiScreen(
     }
 
     deletingSession?.let { target ->
-        AlertDialog(
+        PohGlassDialog(
             onDismissRequest = { deletingSession = null },
-            containerColor = PohSurfaceElevated,
-            titleContentColor = PohTextPrimary,
-            textContentColor = PohTextSecondary,
-            title = { Text("Hapus Sesi Chat?") },
-            text = { Text("Riwayat percakapan sesi ${target.sessionId.take(12)} akan dihapus permanen.") },
+            title = "Hapus Sesi Chat?",
+            subtitle = "Riwayat percakapan pelanggan",
+            tone = PohAlertTone.DANGER,
+            icon = PohIcons.Trash,
+            tag = "delete_chat_dialog",
             confirmButton = {
                 GlassPrimaryButton(
                     text = "Hapus",
                     icon = PohIcons.Trash,
                     containerColor = PohDanger,
                     contentColor = Color.White,
+                    modifier = Modifier.fillMaxWidth(),
                     onClick = {
                         onDeleteSession(target.sessionId)
                         deletingSession = null
                     }
                 )
-            },
-            dismissButton = {
-                TextButton(onClick = { deletingSession = null }) {
-                    Text("Batal", color = PohTextSecondary)
-                }
             }
-        )
+        ) {
+            GlassInnerBox {
+                Text(
+                    text = "Riwayat percakapan sesi ${target.sessionId.take(12)} akan dihapus permanen.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PohTextSecondary
+                )
+            }
+        }
     }
 }
 
@@ -671,52 +675,43 @@ private fun ApproveSuggestionDialog(
     var question by remember { mutableStateOf(suggestion.question) }
     var answer by remember { mutableStateOf(suggestion.aiReply) }
 
-    AlertDialog(
+    PohGlassDialog(
         onDismissRequest = onDismiss,
-        containerColor = PohSurfaceElevated,
-        titleContentColor = PohTextPrimary,
-        textContentColor = PohTextSecondary,
-        title = { Text("Jadikan FAQ Aktif") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "Anda dapat menyempurnakan pertanyaan dan jawaban final sebelum disimpan sebagai FAQ AI.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = PohTextSecondary
-                )
-                GlassTextField(
-                    value = question,
-                    onValueChange = { if (it.length <= 300) question = it },
-                    label = "Pertanyaan (maks 300)",
-                    singleLine = false,
-                    minLines = 2
-                )
-                GlassTextField(
-                    value = answer,
-                    onValueChange = { if (it.length <= 2000) answer = it },
-                    label = "Jawaban Final (wajib, maks 2000)",
-                    singleLine = false,
-                    minLines = 3
-                )
-            }
-        },
+        title = "Jadikan FAQ Aktif",
+        subtitle = "Latih POH Agent dengan jawaban resmi",
+        tone = PohAlertTone.BRAND,
+        icon = PohIcons.Sparkles,
+        tag = "approve_suggestion_dialog",
         confirmButton = {
             GlassPrimaryButton(
                 text = "Setujui & Simpan",
                 icon = PohIcons.Check,
                 enabled = question.isNotBlank() && answer.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
                 onClick = { onConfirm(question, answer) }
             )
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Batal", color = PohTextSecondary)
-            }
         }
-    )
+    ) {
+        Text(
+            text = "Anda dapat menyempurnakan pertanyaan dan jawaban final sebelum disimpan sebagai FAQ AI.",
+            style = MaterialTheme.typography.bodySmall,
+            color = PohTextSecondary
+        )
+        GlassTextField(
+            value = question,
+            onValueChange = { if (it.length <= 300) question = it },
+            label = "Pertanyaan (maks 300)",
+            singleLine = false,
+            minLines = 2
+        )
+        GlassTextField(
+            value = answer,
+            onValueChange = { if (it.length <= 2000) answer = it },
+            label = "Jawaban Final (wajib, maks 2000)",
+            singleLine = false,
+            minLines = 3
+        )
+    }
 }
 
 @Composable
@@ -729,55 +724,46 @@ private fun FaqEditorDialog(
     var answer by remember { mutableStateOf(faq?.answer ?: "") }
     var isActive by remember { mutableStateOf(faq?.isActive ?: true) }
 
-    AlertDialog(
+    PohGlassDialog(
         onDismissRequest = onDismiss,
-        containerColor = PohSurfaceElevated,
-        titleContentColor = PohTextPrimary,
-        textContentColor = PohTextSecondary,
-        title = { Text(if (faq == null) "Tambah FAQ Toko" else "Edit FAQ Toko") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                GlassTextField(
-                    value = question,
-                    onValueChange = { if (it.length <= 300) question = it },
-                    label = "Pertanyaan (maks 300)",
-                    singleLine = false,
-                    minLines = 2
-                )
-                GlassTextField(
-                    value = answer,
-                    onValueChange = { if (it.length <= 2000) answer = it },
-                    label = "Jawaban AI Toko (maks 2000)",
-                    singleLine = false,
-                    minLines = 3
-                )
-                if (faq != null) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Aktifkan di AI Bot", style = MaterialTheme.typography.bodySmall, color = PohTextPrimary)
-                        GlassSwitch(checked = isActive, onCheckedChange = { isActive = it })
-                    }
-                }
-            }
-        },
+        title = if (faq == null) "Tambah FAQ Toko" else "Edit FAQ Toko",
+        subtitle = "Pengetahuan AI Customer Service",
+        tone = PohAlertTone.BRAND,
+        icon = PohIcons.Bot,
+        tag = "faq_editor_dialog",
         confirmButton = {
             GlassPrimaryButton(
                 text = "Simpan FAQ",
                 icon = PohIcons.Check,
                 enabled = question.isNotBlank() && answer.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
                 onClick = { onSave(question, answer, isActive) }
             )
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Batal", color = PohTextSecondary)
+        }
+    ) {
+        GlassTextField(
+            value = question,
+            onValueChange = { if (it.length <= 300) question = it },
+            label = "Pertanyaan (maks 300)",
+            singleLine = false,
+            minLines = 2
+        )
+        GlassTextField(
+            value = answer,
+            onValueChange = { if (it.length <= 2000) answer = it },
+            label = "Jawaban AI Toko (maks 2000)",
+            singleLine = false,
+            minLines = 3
+        )
+        if (faq != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Aktifkan di AI Bot", style = MaterialTheme.typography.bodySmall, color = PohTextPrimary)
+                GlassSwitch(checked = isActive, onCheckedChange = { isActive = it })
             }
         }
-    )
+    }
 }

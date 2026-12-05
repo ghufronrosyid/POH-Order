@@ -68,6 +68,7 @@ import coil.compose.AsyncImage
 import com.example.data.model.AiFlag
 import com.example.data.model.Invoice
 import com.example.data.model.InvoiceStatus
+import com.example.data.model.ProofResult
 import com.example.data.model.formatIsoDateOnlyWib
 import com.example.data.model.resolvePohImageUrl
 import com.example.data.network.PohNetworkProvider
@@ -764,7 +765,7 @@ fun TagihanScreen(
     val billing = state.billing
 
     var pendingInvoiceId by remember { mutableStateOf<String?>(null) }
-    var zoomImagePair by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var zoomPreview by remember { mutableStateOf<Triple<String, String, ProofResult?>?>(null) }
 
     val proofPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -906,7 +907,7 @@ fun TagihanScreen(
                                                 .size(56.dp)
                                                 .clip(RoundedCornerShape(10.dp))
                                                 .border(1.dp, PohBorderGlass, RoundedCornerShape(10.dp))
-                                                .clickable { zoomImagePair = method.label to methodImg }
+                                                .clickable { zoomPreview = Triple(method.label, methodImg, null) }
                                         )
                                     }
                                 }
@@ -932,7 +933,7 @@ fun TagihanScreen(
                     isMutating = state.isMutating,
                     onRefresh = onRefresh,
                     onZoomProof = { url ->
-                        zoomImagePair = (invoice.periodLabel ?: invoice.period) to url
+                        zoomPreview = Triple(invoice.periodLabel ?: invoice.period, url, invoice.aiCheckResult)
                     },
                     onUploadClick = {
                         pendingInvoiceId = invoice.id
@@ -967,12 +968,13 @@ fun TagihanScreen(
         )
     }
 
-    zoomImagePair?.let { (title, url) ->
+    zoomPreview?.let { (title, url, aiResult) ->
         ZoomableNetworkProofDialog(
             title = title,
             subtitle = "Ketuk dua kali atau cubit untuk zoom",
             imageUrl = url,
-            onDismiss = { zoomImagePair = null }
+            aiResult = aiResult,
+            onDismiss = { zoomPreview = null }
         )
     }
 }

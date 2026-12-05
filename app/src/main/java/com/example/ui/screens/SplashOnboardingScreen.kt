@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import android.content.Context
 import androidx.activity.compose.BackHandler
-import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -16,16 +15,13 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -60,14 +56,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.R
+import com.example.ui.components.SplashStepSvgScene
 import com.example.ui.icons.PohIcons
 import com.example.ui.theme.GlassPrimaryButton
 import com.example.ui.theme.MonoMetricSmall
@@ -123,7 +119,6 @@ private data class SplashStepData(
     val description: String,
     val badgeIcon: ImageVector,
     val badgeText: String,
-    @DrawableRes val imageRes: Int,
     val imageDescription: String,
     val highlights: List<SplashHighlight>
 )
@@ -136,8 +131,7 @@ private val pohAgentSplashSteps = listOf(
         description = "POH Agent menjawab pertanyaan produk, stok, harga, hingga status pesanan pelanggan secara instan dan ramah tanpa henti.",
         badgeIcon = PohIcons.Bot,
         badgeText = "POH Agent • Aktif 24/7",
-        imageRes = R.drawable.img_poh_agent_1795810273555,
-        imageDescription = "Ilustrasi layanan POH Agent AI Customer Service dengan gelembung obrolan otomatis",
+        imageDescription = "Ilustrasi vektor animasi layanan POH Agent AI Customer Service dengan gelembung obrolan otomatis",
         highlights = listOf(
             SplashHighlight(PohIcons.Sparkles, "Respon Instan"),
             SplashHighlight(PohIcons.Chat, "FAQ Pintar"),
@@ -151,8 +145,7 @@ private val pohAgentSplashSteps = listOf(
         description = "AI memeriksa nominal, tanggal transfer, dan penerima secara otomatis sehingga admin cukup satu ketuk untuk menyetujui pesanan.",
         badgeIcon = PohIcons.ShieldCheck,
         badgeText = "AI Verifikasi • Deteksi Otomatis",
-        imageRes = R.drawable.img_ai_verify_1795810275381,
-        imageDescription = "Ilustrasi verifikasi bukti transfer otomatis oleh AI POH Agent",
+        imageDescription = "Ilustrasi vektor animasi pemindaian bukti transfer otomatis oleh AI POH Agent",
         highlights = listOf(
             SplashHighlight(PohIcons.Card, "Cek Nominal"),
             SplashHighlight(PohIcons.CheckCircle, "Badge AI"),
@@ -166,8 +159,7 @@ private val pohAgentSplashSteps = listOf(
         description = "Atur katalog, jam buka, radius antar, hingga ubah saran pertanyaan dari POH Agent menjadi FAQ resmi toko Anda.",
         badgeIcon = PohIcons.Store,
         badgeText = "POH Order • Sinkronisasi Live",
-        imageRes = R.drawable.img_store_hub_1795810274575,
-        imageDescription = "Ilustrasi pusat kendali toko POH Order dengan grafik omzet dan pengiriman",
+        imageDescription = "Ilustrasi vektor animasi pusat kendali toko POH Order dengan grafik omzet dan notifikasi",
         highlights = listOf(
             SplashHighlight(PohIcons.Chart, "Grafik Omzet"),
             SplashHighlight(PohIcons.Bell, "Notif Instan"),
@@ -292,6 +284,8 @@ fun SplashOnboardingScreen(
         ) { pageIndex ->
             val step = pohAgentSplashSteps[pageIndex]
             SplashStepPage(
+                stepIndex = pageIndex,
+                isActivePage = pageIndex == currentPage,
                 step = step,
                 auraAlpha = auraAlpha
             )
@@ -415,6 +409,8 @@ fun SplashOnboardingScreen(
 
 @Composable
 private fun SplashStepPage(
+    stepIndex: Int,
+    isActivePage: Boolean,
     step: SplashStepData,
     auraAlpha: Float
 ) {
@@ -433,6 +429,8 @@ private fun SplashStepPage(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 SplashVisualArtworkCard(
+                    stepIndex = stepIndex,
+                    isActivePage = isActivePage,
                     step = step,
                     auraAlpha = auraAlpha,
                     modifier = Modifier.weight(1f)
@@ -451,6 +449,8 @@ private fun SplashStepPage(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 SplashVisualArtworkCard(
+                    stepIndex = stepIndex,
+                    isActivePage = isActivePage,
                     step = step,
                     auraAlpha = auraAlpha,
                     modifier = Modifier.fillMaxWidth()
@@ -467,6 +467,8 @@ private fun SplashStepPage(
 
 @Composable
 private fun SplashVisualArtworkCard(
+    stepIndex: Int,
+    isActivePage: Boolean,
     step: SplashStepData,
     auraAlpha: Float,
     modifier: Modifier = Modifier
@@ -512,16 +514,16 @@ private fun SplashVisualArtworkCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(4f / 3f)
+                .semantics { contentDescription = step.imageDescription }
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                Image(
-                    painter = painterResource(id = step.imageRes),
-                    contentDescription = step.imageDescription,
-                    contentScale = ContentScale.Crop,
+                SplashStepSvgScene(
+                    stepIndex = stepIndex,
+                    isActivePage = isActivePage,
                     modifier = Modifier.fillMaxSize()
                 )
 
-                // Soft bottom vignette for seamless Dark Glass blending
+                // Soft bottom vignette for seamless Glass blending
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -529,8 +531,8 @@ private fun SplashVisualArtworkCard(
                             Brush.verticalGradient(
                                 colorStops = arrayOf(
                                     0.0f to Color.Transparent,
-                                    0.62f to Color.Transparent,
-                                    1.0f to PohCharcoalBg.copy(alpha = 0.88f)
+                                    0.72f to Color.Transparent,
+                                    1.0f to PohCharcoalBg.copy(alpha = 0.72f)
                                 )
                             )
                         )

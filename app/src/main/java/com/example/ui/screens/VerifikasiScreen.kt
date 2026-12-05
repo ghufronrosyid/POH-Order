@@ -1,8 +1,14 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,19 +29,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -45,7 +49,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -58,15 +64,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import coil.compose.SubcomposeAsyncImage
 import com.example.data.model.AiFlag
 import com.example.data.model.Order
 import com.example.data.model.OrderStatus
+import com.example.data.model.ProofResult
 import com.example.data.model.formatIsoToWib
 import com.example.data.model.resolvePohImageUrl
 import com.example.data.network.PohNetworkProvider
 import com.example.ui.icons.PohIcons
+import com.example.ui.theme.FixedGlassHeaderTitle
+import com.example.ui.theme.FixedGlassTopBar
 import com.example.ui.theme.GlassCard
 import com.example.ui.theme.GlassEmptyState
+import com.example.ui.theme.GlassIconBadge
 import com.example.ui.theme.GlassInnerBox
 import com.example.ui.theme.GlassOutlinedButton
 import com.example.ui.theme.GlassOverlayLoadingBar
@@ -75,27 +86,31 @@ import com.example.ui.theme.GlassPullToRefresh
 import com.example.ui.theme.GlassSegmentedControl
 import com.example.ui.theme.GlassTextField
 import com.example.ui.theme.MonoMetricSmall
+import com.example.ui.theme.PohAlertTone
 import com.example.ui.theme.PohBorderGlass
+import com.example.ui.theme.PohBorderSubtle
 import com.example.ui.theme.PohBottomNavClearance
 import com.example.ui.theme.PohCharcoalBg
 import com.example.ui.theme.PohDanger
 import com.example.ui.theme.PohDangerBg
+import com.example.ui.theme.PohGlassDialog
 import com.example.ui.theme.PohGlassFill
+import com.example.ui.theme.PohGlassFillLight
 import com.example.ui.theme.PohInfo
 import com.example.ui.theme.PohInfoBg
 import com.example.ui.theme.PohMint
+import com.example.ui.theme.PohOnAccent
 import com.example.ui.theme.PohSuccess
 import com.example.ui.theme.PohSuccessBg
-import com.example.ui.theme.PohSurfaceElevated
+import com.example.ui.theme.PohTealAccent
 import com.example.ui.theme.PohTealPrimary
 import com.example.ui.theme.PohTextMuted
 import com.example.ui.theme.PohTextPrimary
 import com.example.ui.theme.PohTextSecondary
+import com.example.ui.theme.PohThemeState
+import com.example.ui.theme.PohTopBarClearance
 import com.example.ui.theme.PohWarning
 import com.example.ui.theme.PohWarningBg
-import com.example.ui.theme.FixedGlassHeaderTitle
-import com.example.ui.theme.FixedGlassTopBar
-import com.example.ui.theme.PohTopBarClearance
 import com.example.ui.theme.StatusPill
 import com.example.ui.theme.ThemeModeToggleButton
 import com.example.ui.theme.formatRupiah
@@ -208,63 +223,70 @@ fun VerifikasiScreen(
 
     zoomOrder?.let { target ->
         val fullUrl = resolvePohImageUrl(target.paymentProofUrl)
+        val canVerify = target.statusEnum == OrderStatus.MENUNGGU_VERIFIKASI || target.statusEnum == OrderStatus.BARU
         if (fullUrl != null) {
             ZoomableNetworkProofDialog(
                 title = "Bukti Bayar ${target.code}",
                 subtitle = "${target.paymentMethod} • ${formatRupiah(target.subtotal.toLong())}",
                 imageUrl = fullUrl,
+                customerName = target.customerName,
+                aiResult = target.aiCheckResult,
+                onApprove = if (canVerify) {
+                    {
+                        zoomOrder = null
+                        onApprove(target.id)
+                    }
+                } else null,
+                onReject = if (canVerify) {
+                    {
+                        zoomOrder = null
+                        rejectReasonInput = ""
+                        rejectTarget = target
+                    }
+                } else null,
                 onDismiss = { zoomOrder = null }
             )
         }
     }
 
     rejectTarget?.let { target ->
-        AlertDialog(
+        PohGlassDialog(
             onDismissRequest = { rejectTarget = null },
-            containerColor = PohSurfaceElevated,
-            titleContentColor = PohTextPrimary,
-            textContentColor = PohTextSecondary,
-            title = { Text("Tolak Bukti ${target.code}?") },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "Pesanan akan dibatalkan dan stok produk akan dikembalikan otomatis.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = PohTextSecondary
-                    )
-                    GlassTextField(
-                        value = rejectReasonInput,
-                        onValueChange = { if (it.length <= 300) rejectReasonInput = it },
-                        label = "Alasan Penolakan (maks 300 karakter)",
-                        placeholder = "Contoh: Nominal kurang / struk tidak terbaca",
-                        singleLine = false,
-                        minLines = 2,
-                        tag = "reject_reason_input"
-                    )
-                }
-            },
+            title = "Tolak Bukti ${target.code}?",
+            subtitle = "Pembatalan & pengembalian stok",
+            tone = PohAlertTone.DANGER,
+            icon = PohIcons.Alert,
+            tag = "reject_proof_dialog",
             confirmButton = {
                 GlassPrimaryButton(
                     text = "Tolak Bukti",
                     icon = PohIcons.X,
                     containerColor = PohDanger,
                     contentColor = Color.White,
+                    modifier = Modifier.fillMaxWidth(),
                     tag = "confirm_reject_button",
                     onClick = {
                         onReject(target.id, rejectReasonInput)
                         rejectTarget = null
                     }
                 )
-            },
-            dismissButton = {
-                TextButton(onClick = { rejectTarget = null }) {
-                    Text("Batal", color = PohTextSecondary)
-                }
             }
-        )
+        ) {
+            Text(
+                text = "Pesanan akan dibatalkan dan stok produk akan dikembalikan otomatis.",
+                style = MaterialTheme.typography.bodySmall,
+                color = PohTextSecondary
+            )
+            GlassTextField(
+                value = rejectReasonInput,
+                onValueChange = { if (it.length <= 300) rejectReasonInput = it },
+                label = "Alasan Penolakan (maks 300 karakter)",
+                placeholder = "Contoh: Nominal kurang / struk tidak terbaca",
+                singleLine = false,
+                minLines = 2,
+                tag = "reject_reason_input"
+            )
+        }
     }
 }
 
@@ -502,7 +524,7 @@ private fun VerificationOrderCard(
                     icon = PohIcons.Check,
                     enabled = !isMutating,
                     containerColor = PohTealPrimary,
-                    contentColor = PohTextPrimary,
+                    contentColor = PohOnAccent,
                     onClick = onApprove,
                     modifier = Modifier.weight(1.2f),
                     tag = "approve_btn_${order.id}"
@@ -551,167 +573,523 @@ fun ZoomableNetworkProofDialog(
     title: String,
     subtitle: String,
     imageUrl: String,
+    customerName: String? = null,
+    aiResult: ProofResult? = null,
+    onApprove: (() -> Unit)? = null,
+    onReject: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
+    val isDark = PohThemeState.isDark
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
+    var rotationDeg by remember { mutableFloatStateOf(0f) }
+    var showAiCard by remember { mutableStateOf(true) }
+
     val smoothScale by animateFloatAsState(
         targetValue = scale,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "proof_zoom_scale"
     )
+    val smoothRotation by animateFloatAsState(
+        targetValue = rotationDeg,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+        label = "proof_rotation"
+    )
+
+    val aiFlag = AiFlag.fromApi(aiResult?.flag)
+    val backdropColor = if (isDark) Color(0xF5050B09) else Color(0xF2E7F3EF)
+    val viewportBg = if (isDark) Color(0xFF0A1613) else Color(0xFFF9FDFC)
+    val chromeBg = if (isDark) Color(0xEA12231F) else Color(0xFAFFFFFF)
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xF5060B0A))
+                .background(backdropColor)
+                .drawBehind {
+                    if (size.width <= 0f || size.height <= 0f) return@drawBehind
+                    val glowR = (size.maxDimension * 0.55f).coerceAtLeast(1f)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                PohTealAccent.copy(alpha = if (isDark) 0.16f else 0.12f),
+                                Color.Transparent
+                            ),
+                            center = Offset(size.width * 0.5f, 0f),
+                            radius = glowR
+                        ),
+                        radius = glowR,
+                        center = Offset(size.width * 0.5f, 0f)
+                    )
+                }
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(16.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .testTag("proof_preview_dialog")
         ) {
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(Unit) {
-                        detectTransformGestures { _, pan, zoom, _ ->
-                            val nextScale = (scale * zoom).coerceIn(1f, 4f)
-                            scale = nextScale
-                            offset = if (nextScale > 1f) offset + pan else Offset.Zero
+                    .widthIn(max = 680.dp)
+                    .align(Alignment.Center),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // 1. Top Frosted Header Pill
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = chromeBg,
+                    shadowElevation = 10.dp,
+                    border = BorderStroke(1.dp, PohBorderGlass),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        GlassIconBadge(
+                            icon = PohIcons.Card,
+                            tint = PohMint,
+                            size = 40.dp,
+                            iconSize = 18.dp
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = PohTextPrimary,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val subLine = if (!customerName.isNullOrBlank()) {
+                                "$customerName • $subtitle"
+                            } else {
+                                subtitle
+                            }
+                            Text(
+                                text = subLine,
+                                style = MonoMetricSmall,
+                                color = PohMint,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (aiResult != null) {
+                            val (pillText, pillColor, pillBg) = when (aiFlag) {
+                                AiFlag.HIJAU -> Triple("AI Cocok", PohSuccess, PohSuccessBg)
+                                AiFlag.KUNING -> Triple("Cek AI", PohWarning, PohWarningBg)
+                                AiFlag.MERAH -> Triple("Tolak AI", PohDanger, PohDangerBg)
+                                null -> Triple("Info AI", PohInfo, PohInfoBg)
+                            }
+                            Surface(
+                                onClick = { showAiCard = !showAiCard },
+                                shape = RoundedCornerShape(999.dp),
+                                color = pillBg,
+                                border = BorderStroke(1.dp, pillColor.copy(alpha = 0.42f)),
+                                modifier = Modifier.testTag("proof_toggle_ai_chip")
+                            ) {
+                                Text(
+                                    text = pillText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = pillColor,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                        Surface(
+                            onClick = onDismiss,
+                            shape = CircleShape,
+                            color = PohGlassFillLight,
+                            border = BorderStroke(1.dp, PohBorderSubtle),
+                            modifier = Modifier
+                                .size(40.dp)
+                                .testTag("close_zoom_button")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = PohIcons.X,
+                                    contentDescription = "Tutup",
+                                    tint = PohTextPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
-                    .pointerInput(Unit) {
-                        detectTapGestures(
-                            onDoubleTap = {
-                                if (scale > 1.2f) {
-                                    scale = 1f
-                                    offset = Offset.Zero
-                                } else {
-                                    scale = 2.5f
+                }
+
+                // 2. Framed Interactive Proof Viewport (Pinch / Pan / Double-Tap / Rotate)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(viewportBg)
+                        .border(
+                            1.2.dp,
+                            Brush.linearGradient(
+                                listOf(
+                                    PohMint.copy(alpha = 0.48f),
+                                    PohTealAccent.copy(alpha = 0.18f),
+                                    PohBorderSubtle
+                                )
+                            ),
+                            RoundedCornerShape(24.dp)
+                        )
+                        .pointerInput(Unit) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                val nextScale = (scale * zoom).coerceIn(1f, 4f)
+                                scale = nextScale
+                                offset = if (nextScale > 1f) offset + pan else Offset.Zero
+                            }
+                        }
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onDoubleTap = {
+                                    if (scale > 1.2f) {
+                                        scale = 1f
+                                        offset = Offset.Zero
+                                    } else {
+                                        scale = 2.5f
+                                    }
+                                }
+                            )
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    SubcomposeAsyncImage(
+                        model = imageUrl,
+                        imageLoader = PohNetworkProvider.imageLoader,
+                        contentDescription = title,
+                        contentScale = ContentScale.Fit,
+                        loading = {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                CircularProgressIndicator(
+                                    color = PohMint,
+                                    strokeWidth = 3.dp,
+                                    modifier = Modifier.size(34.dp)
+                                )
+                                Text(
+                                    text = "Memuat bukti pembayaran...",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = PohTextSecondary
+                                )
+                            }
+                        },
+                        error = {
+                            Column(
+                                modifier = Modifier.padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                GlassIconBadge(
+                                    icon = PohIcons.Alert,
+                                    tint = PohDanger,
+                                    bgColor = PohDangerBg,
+                                    size = 50.dp,
+                                    iconSize = 24.dp
+                                )
+                                Text(
+                                    text = "Foto bukti gagal dimuat",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = PohTextPrimary
+                                )
+                                Text(
+                                    text = "Periksa koneksi internet Anda lalu buka ulang pratinjau.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = PohTextSecondary,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(10.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .graphicsLayer(
+                                scaleX = smoothScale,
+                                scaleY = smoothScale,
+                                rotationZ = smoothRotation,
+                                translationX = offset.x,
+                                translationY = offset.y
+                            )
+                    )
+
+                    // Subtle top-right live zoom pill inside canvas
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = chromeBg.copy(alpha = 0.88f),
+                        border = BorderStroke(1.dp, PohBorderSubtle),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(12.dp)
+                    ) {
+                        Text(
+                            text = "${(scale * 100).toInt()}%",
+                            style = MonoMetricSmall,
+                            color = PohMint,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+
+                // 3. Optional Collapsible AI Proof Check Breakdown Strip
+                AnimatedVisibility(
+                    visible = aiResult != null && showAiCard,
+                    enter = fadeIn(tween(180)) + expandVertically(),
+                    exit = fadeOut(tween(150)) + shrinkVertically()
+                ) {
+                    aiResult?.let { ai ->
+                        val accentColor = when (aiFlag) {
+                            AiFlag.HIJAU -> PohSuccess
+                            AiFlag.KUNING -> PohWarning
+                            AiFlag.MERAH -> PohDanger
+                            null -> PohInfo
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = chromeBg,
+                            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.40f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = PohIcons.Bot,
+                                            contentDescription = null,
+                                            tint = accentColor,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = "Hasil Baca AI",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = accentColor,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    if (ai.catatan.isNotBlank()) {
+                                        Text(
+                                            text = ai.catatan,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = PohTextSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f).padding(start = 10.dp),
+                                            textAlign = TextAlign.End
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    ProofAiChip(
+                                        label = "Nominal",
+                                        value = ai.nominal.ifBlank { "-" },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    ProofAiChip(
+                                        label = "Tanggal",
+                                        value = ai.tanggal.ifBlank { "-" },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    ProofAiChip(
+                                        label = "Penerima",
+                                        value = ai.penerima.ifBlank { "-" },
+                                        modifier = Modifier.weight(1f)
+                                    )
                                 }
                             }
-                        )
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                AsyncImage(
-                    model = imageUrl,
-                    imageLoader = PohNetworkProvider.imageLoader,
-                    contentDescription = title,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .graphicsLayer(
-                            scaleX = smoothScale,
-                            scaleY = smoothScale,
-                            translationX = offset.x,
-                            translationY = offset.y
-                        )
-                )
-            }
-
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .padding(top = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(PohGlassFill)
-                        .border(1.dp, PohBorderGlass, RoundedCornerShape(14.dp))
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = PohTextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = subtitle,
-                        style = MonoMetricSmall,
-                        color = PohMint,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                        }
+                    }
                 }
-                Spacer(modifier = Modifier.width(10.dp))
+
+                // 4. Bottom Floating Zoom & Rotate Control Dock + Optional Quick Verify Bar
                 Surface(
-                    onClick = onDismiss,
-                    shape = CircleShape,
-                    color = PohGlassFill,
+                    shape = RoundedCornerShape(22.dp),
+                    color = chromeBg,
+                    shadowElevation = 12.dp,
                     border = BorderStroke(1.dp, PohBorderGlass),
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("close_zoom_button")
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(PohIcons.X, contentDescription = "Tutup", tint = PohTextPrimary, modifier = Modifier.size(20.dp))
-                    }
-                }
-            }
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Surface(
+                                    onClick = {
+                                        scale = (scale - 0.5f).coerceAtLeast(1f)
+                                        if (scale == 1f) offset = Offset.Zero
+                                    },
+                                    shape = CircleShape,
+                                    color = PohGlassFillLight,
+                                    modifier = Modifier.size(38.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(PohIcons.ZoomOut, contentDescription = "Perkecil", tint = PohMint, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                                listOf(1f to "1x", 2f to "2x", 3f to "3x").forEach { (preset, label) ->
+                                    val active = kotlin.math.abs(scale - preset) < 0.25f
+                                    Surface(
+                                        onClick = {
+                                            scale = preset
+                                            if (preset == 1f) offset = Offset.Zero
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (active) PohTealPrimary else PohGlassFillLight,
+                                        border = BorderStroke(1.dp, if (active) PohMint.copy(alpha = 0.55f) else PohBorderSubtle)
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = MonoMetricSmall,
+                                            color = if (active) PohOnAccent else PohTextSecondary,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    onClick = { scale = (scale + 0.5f).coerceAtMost(4f) },
+                                    shape = CircleShape,
+                                    color = PohGlassFillLight,
+                                    modifier = Modifier.size(38.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(PohIcons.ZoomIn, contentDescription = "Perbesar", tint = PohMint, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
 
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 12.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(PohGlassFill)
-                    .border(1.dp, PohBorderGlass, RoundedCornerShape(50))
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Surface(
-                    onClick = {
-                        scale = (scale - 0.5f).coerceAtLeast(1f)
-                        if (scale == 1f) offset = Offset.Zero
-                    },
-                    shape = CircleShape,
-                    color = Color.Transparent,
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(PohIcons.ZoomOut, contentDescription = "Perkecil", tint = PohMint, modifier = Modifier.size(20.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Surface(
+                                    onClick = { rotationDeg += 90f },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = PohGlassFillLight,
+                                    border = BorderStroke(1.dp, PohBorderGlass),
+                                    modifier = Modifier.testTag("rotate_proof_button")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(PohIcons.Refresh, contentDescription = "Putar 90 derajat", tint = PohMint, modifier = Modifier.size(15.dp))
+                                        Text("Putar", style = MaterialTheme.typography.labelSmall, color = PohTextPrimary)
+                                    }
+                                }
+                                Surface(
+                                    onClick = {
+                                        scale = 1f
+                                        offset = Offset.Zero
+                                        rotationDeg = 0f
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = PohTealPrimary.copy(alpha = if (isDark) 0.25f else 0.14f),
+                                    border = BorderStroke(1.dp, PohMint.copy(alpha = 0.35f))
+                                ) {
+                                    Text(
+                                        text = "Reset",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = PohMint,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        if (onApprove != null && onReject != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                GlassOutlinedButton(
+                                    text = "Tolak",
+                                    icon = PohIcons.X,
+                                    tint = PohDanger,
+                                    onClick = onReject,
+                                    modifier = Modifier.weight(1f),
+                                    tag = "proof_dialog_reject_btn"
+                                )
+                                GlassPrimaryButton(
+                                    text = "Terima Bukti",
+                                    icon = PohIcons.Check,
+                                    containerColor = PohTealPrimary,
+                                    contentColor = PohOnAccent,
+                                    onClick = onApprove,
+                                    modifier = Modifier.weight(1.3f),
+                                    tag = "proof_dialog_approve_btn"
+                                )
+                            }
+                        }
                     }
-                }
-                Text("${(scale * 100).toInt()}%", style = MonoMetricSmall, color = PohTextPrimary)
-                Surface(
-                    onClick = { scale = (scale + 0.5f).coerceAtMost(4f) },
-                    shape = CircleShape,
-                    color = Color.Transparent,
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(PohIcons.ZoomIn, contentDescription = "Perbesar", tint = PohMint, modifier = Modifier.size(20.dp))
-                    }
-                }
-                Surface(
-                    onClick = {
-                        scale = 1f
-                        offset = Offset.Zero
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    color = PohTealPrimary.copy(alpha = 0.25f)
-                ) {
-                    Text(
-                        text = "Reset",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = PohMint,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ProofAiChip(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    GlassInnerBox(
+        modifier = modifier,
+        cornerRadius = 11.dp,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = PohTextMuted,
+            maxLines = 1
+        )
+        Text(
+            text = value,
+            style = MonoMetricSmall,
+            color = PohTextPrimary,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

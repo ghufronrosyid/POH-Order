@@ -31,6 +31,7 @@ import com.example.data.model.UpdateOrderTypesRequest
 import com.example.data.model.UpdateOrderTypesResponse
 import com.example.data.network.PohNetworkProvider
 import com.example.data.network.PohOrderApiService
+import com.example.fcm.PohFcmManager
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import retrofit2.Response
@@ -91,6 +92,7 @@ class PohOrderRepository(
     fun hasActiveSession(): Boolean = PohNetworkProvider.cookieJar.hasValidSessionCookie()
 
     fun clearLocalSession() {
+        PohFcmManager.resetSessionSyncFlag()
         PohNetworkProvider.cookieJar.clearCookies()
     }
 
@@ -115,6 +117,7 @@ class PohOrderRepository(
     }
 
     suspend fun logout(): ApiResult<OkResponse> {
+        PohFcmManager.unregisterTokenBeforeLogout()
         val res = safeCall { api.logout() }
         clearLocalSession()
         return res

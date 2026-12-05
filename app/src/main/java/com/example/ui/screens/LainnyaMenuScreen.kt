@@ -25,14 +25,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,13 +62,16 @@ import com.example.ui.theme.FixedGlassHeaderTitle
 import com.example.ui.theme.FixedGlassTopBar
 import com.example.ui.theme.GlassCard
 import com.example.ui.theme.GlassIconBadge
+import com.example.ui.theme.GlassInnerBox
 import com.example.ui.theme.GlassOutlinedButton
 import com.example.ui.theme.GlassPrimaryButton
 import com.example.ui.theme.MonoMetricSmall
+import com.example.ui.theme.PohAlertTone
 import com.example.ui.theme.PohBorderGlass
 import com.example.ui.theme.PohBottomNavClearance
 import com.example.ui.theme.PohDanger
 import com.example.ui.theme.PohDangerBg
+import com.example.ui.theme.PohGlassDialog
 import com.example.ui.theme.PohInfo
 import com.example.ui.theme.PohInputBgFocused
 import com.example.ui.theme.PohInputBgUnfocused
@@ -411,31 +412,35 @@ fun LainnyaMenuScreen(
     }
 
     if (showLogoutDialog) {
-        AlertDialog(
+        PohGlassDialog(
             onDismissRequest = { showLogoutDialog = false },
-            containerColor = PohSurfaceElevated,
-            titleContentColor = PohTextPrimary,
-            textContentColor = PohTextSecondary,
-            title = { Text("Keluar dari POH Order Admin?") },
-            text = { Text("Sesi login Anda akan diakhiri dan cookie lokal dihapus dari perangkat ini.") },
+            title = "Keluar dari POH Order Admin?",
+            subtitle = "Konfirmasi akhiri sesi perangkat",
+            tone = PohAlertTone.DANGER,
+            icon = PohIcons.Logout,
+            tag = "logout_confirm_dialog",
             confirmButton = {
                 GlassPrimaryButton(
                     text = "Keluar",
                     icon = PohIcons.Logout,
                     containerColor = PohDanger,
                     contentColor = Color.White,
+                    modifier = Modifier.fillMaxWidth(),
                     onClick = {
                         showLogoutDialog = false
                         onLogout()
                     }
                 )
-            },
-            dismissButton = {
-                TextButton(onClick = { showLogoutDialog = false }) {
-                    Text("Batal", color = PohTextSecondary)
-                }
             }
-        )
+        ) {
+            GlassInnerBox {
+                Text(
+                    text = "Sesi login Anda akan diakhiri dan cookie lokal dihapus dari perangkat ini.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PohTextSecondary
+                )
+            }
+        }
     }
 }
 
@@ -450,60 +455,51 @@ private fun ChangePasswordDialog(
     var confirmPassword by remember { mutableStateOf("") }
     val mismatch = confirmPassword.isNotEmpty() && newPassword != confirmPassword
 
-    AlertDialog(
+    PohGlassDialog(
         onDismissRequest = onDismiss,
-        containerColor = PohSurfaceElevated,
-        titleContentColor = PohTextPrimary,
-        textContentColor = PohTextSecondary,
-        title = { Text("Ganti Password") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "Setelah ganti password, seluruh sesi akan berakhir dan Anda perlu login ulang.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = PohTextSecondary
-                )
-                PasswordInputField(
-                    value = currentPassword,
-                    onValueChange = { currentPassword = it },
-                    label = "Password Saat Ini"
-                )
-                PasswordInputField(
-                    value = newPassword,
-                    onValueChange = { newPassword = it },
-                    label = "Password Baru (min 8 karakter)"
-                )
-                PasswordInputField(
-                    value = confirmPassword,
-                    onValueChange = { confirmPassword = it },
-                    label = "Konfirmasi Password Baru"
-                )
-                if (mismatch) {
-                    Text(
-                        text = "Konfirmasi password tidak cocok",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = PohDanger
-                    )
-                }
-            }
-        },
+        title = "Ganti Password",
+        subtitle = "Keamanan akun admin toko",
+        tone = PohAlertTone.BRAND,
+        icon = PohIcons.Lock,
+        tag = "change_password_dialog",
         confirmButton = {
             GlassPrimaryButton(
                 text = "Ubah Password",
                 icon = PohIcons.Check,
-                enabled = !isBusy && currentPassword.isNotBlank() && newPassword.length >= 8 && !mismatch && confirmPassword.isNotEmpty(),
+                enabled = !isBusy && currentPassword.isNotBlank() && newPassword.length >= 6 && !mismatch && confirmPassword.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth(),
                 onClick = { onSubmit(currentPassword, newPassword) }
             )
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Batal", color = PohTextSecondary)
-            }
         }
-    )
+    ) {
+        Text(
+            text = "Setelah ganti password, seluruh sesi akan berakhir dan Anda perlu login ulang.",
+            style = MaterialTheme.typography.bodySmall,
+            color = PohTextSecondary
+        )
+        PasswordInputField(
+            value = currentPassword,
+            onValueChange = { currentPassword = it },
+            label = "Password Saat Ini"
+        )
+        PasswordInputField(
+            value = newPassword,
+            onValueChange = { newPassword = it },
+            label = "Password Baru (min 6 karakter)"
+        )
+        PasswordInputField(
+            value = confirmPassword,
+            onValueChange = { confirmPassword = it },
+            label = "Konfirmasi Password Baru"
+        )
+        if (mismatch) {
+            Text(
+                text = "Konfirmasi password tidak cocok",
+                style = MaterialTheme.typography.bodySmall,
+                color = PohDanger
+            )
+        }
+    }
 }
 
 @Composable

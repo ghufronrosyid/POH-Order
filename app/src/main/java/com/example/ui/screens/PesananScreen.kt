@@ -40,13 +40,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -87,11 +85,13 @@ import com.example.ui.theme.GlassTextField
 import com.example.ui.theme.InteractiveMapPinCard
 import com.example.ui.theme.MonoMetricLarge
 import com.example.ui.theme.MonoMetricSmall
+import com.example.ui.theme.PohAlertTone
 import com.example.ui.theme.PohBorderGlass
 import com.example.ui.theme.PohBorderSubtle
 import com.example.ui.theme.PohBottomNavClearance
 import com.example.ui.theme.PohCharcoalDeep
 import com.example.ui.theme.PohDanger
+import com.example.ui.theme.PohGlassDialog
 import com.example.ui.theme.PohGlassFill
 import com.example.ui.theme.PohMint
 import com.example.ui.theme.PohNeutralPillBg
@@ -895,50 +895,42 @@ private fun OrderDetailView(
     }
 
     if (showCancelDialog) {
-        AlertDialog(
+        PohGlassDialog(
             onDismissRequest = { showCancelDialog = false },
-            containerColor = PohSurfaceElevated,
-            titleContentColor = PohTextPrimary,
-            textContentColor = PohTextSecondary,
-            title = { Text("Batalkan Pesanan ${order.code}?") },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "Stok produk yang terpotong akan dikembalikan otomatis oleh server.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = PohTextSecondary
-                    )
-                    GlassTextField(
-                        value = cancelReason,
-                        onValueChange = { if (it.length <= 300) cancelReason = it },
-                        label = "Alasan Pembatalan (opsional, maks 300)",
-                        placeholder = "Kosongkan untuk 'Dibatalkan admin'",
-                        singleLine = false,
-                        minLines = 2
-                    )
-                }
-            },
+            title = "Batalkan Pesanan ${order.code}?",
+            subtitle = "Pembatalan & pengembalian stok",
+            tone = PohAlertTone.DANGER,
+            icon = PohIcons.Alert,
+            dismissButtonText = "Kembali",
+            tag = "cancel_order_dialog",
             confirmButton = {
                 GlassPrimaryButton(
-                    text = "Batalkan Pesanan",
+                    text = "Batalkan",
                     icon = PohIcons.X,
                     containerColor = PohDanger,
                     contentColor = Color.White,
+                    modifier = Modifier.fillMaxWidth(),
                     onClick = {
                         showCancelDialog = false
                         onUpdateStatus(OrderStatus.DIBATALKAN, cancelReason)
                     }
                 )
-            },
-            dismissButton = {
-                TextButton(onClick = { showCancelDialog = false }) {
-                    Text("Kembali", color = PohTextSecondary)
-                }
             }
-        )
+        ) {
+            Text(
+                text = "Stok produk yang terpotong akan dikembalikan otomatis oleh server.",
+                style = MaterialTheme.typography.bodySmall,
+                color = PohTextSecondary
+            )
+            GlassTextField(
+                value = cancelReason,
+                onValueChange = { if (it.length <= 300) cancelReason = it },
+                label = "Alasan Pembatalan (opsional, maks 300)",
+                placeholder = "Kosongkan untuk 'Dibatalkan admin'",
+                singleLine = false,
+                minLines = 2
+            )
+        }
     }
 
     if (showProofZoom && proofFullUrl != null) {
@@ -946,6 +938,8 @@ private fun OrderDetailView(
             title = "Bukti Bayar ${order.code}",
             subtitle = "${order.paymentMethod} • ${formatRupiah(order.subtotal.toLong())}",
             imageUrl = proofFullUrl,
+            customerName = order.customerName,
+            aiResult = order.aiCheckResult,
             onDismiss = { showProofZoom = false }
         )
     }

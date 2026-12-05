@@ -596,3 +596,12 @@ data class MarkNotificationsReadRequest(
     val all: Boolean? = null,
     val ids: List<String>? = null
 )
+
+data class FcmTokenRegisterRequest(
+    val token: String,
+    val deviceLabel: String
+)
+
+data class FcmTokenDeleteRequest(
+    val token: String
+)

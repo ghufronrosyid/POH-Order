@@ -27,6 +27,7 @@ import com.example.data.model.TenantProfile
 import com.example.data.network.PohNetworkProvider
 import com.example.data.repository.ApiResult
 import com.example.data.repository.PohOrderRepository
+import com.example.fcm.PohFcmManager
 import com.example.util.OrderAlertNotifier
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -152,6 +153,7 @@ class PohAdminViewModel(
     private fun observeGlobalUnauthorized() {
         viewModelScope.launch {
             PohNetworkProvider.unauthorizedEvents.collect {
+                PohFcmManager.resetSessionSyncFlag()
                 lastKnownTodayCount = null
                 lastKnownPendingVerif = null
                 _uiState.update {
@@ -267,6 +269,7 @@ class PohAdminViewModel(
                             tenantProfile = res.data
                         )
                     }
+                    PohFcmManager.syncCurrentTokenOncePerSession()
                     refreshDashboardBundle()
                 }
                 is ApiResult.Error -> {
@@ -281,6 +284,7 @@ class PohAdminViewModel(
                                 snackbarMessage = res.message
                             )
                         }
+                        PohFcmManager.syncCurrentTokenOncePerSession()
                     }
                 }
             }
@@ -313,6 +317,8 @@ class PohAdminViewModel(
                             currentMoreScreen = MoreScreen.MENU
                         )
                     }
+                    PohFcmManager.resetSessionSyncFlag()
+                    PohFcmManager.syncCurrentTokenOncePerSession()
                     refreshDashboardBundle()
                 }
                 is ApiResult.Error -> {
@@ -604,6 +610,22 @@ class PohAdminViewModel(
         // Ensure full order object is loaded (e.g. if tapped from Ringkasan recentOrders)
         if (_uiState.value.orders.none { it.id == orderId }) {
             loadOrders(null)
+        }
+    }
+
+    fun openOrderFromNotification(orderId: String?) {
+        val cleanId = orderId?.trim()?.takeIf { it.isNotEmpty() }
+        if (cleanId != null) {
+            _uiState.update {
+                it.copy(
+                    currentTab = BottomTab.PESANAN,
+                    selectedOrderId = cleanId,
+                    orderFilter = null
+                )
+            }
+            loadOrders(null)
+        } else {
+            selectTab(BottomTab.PESANAN)
         }
     }
 

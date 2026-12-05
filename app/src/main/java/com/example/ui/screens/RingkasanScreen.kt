@@ -15,6 +15,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,20 +29,20 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -58,12 +60,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.data.model.BillingNotification
 import com.example.data.model.BottomTab
@@ -93,6 +98,7 @@ import com.example.ui.theme.PohCharcoalDeep
 import com.example.ui.theme.PohDanger
 import com.example.ui.theme.PohDangerBg
 import com.example.ui.theme.PohGlassFill
+import com.example.ui.theme.PohGlassFillLight
 import com.example.ui.theme.PohGlassInset
 import com.example.ui.theme.PohInfo
 import com.example.ui.theme.PohMint
@@ -100,12 +106,12 @@ import com.example.ui.theme.PohOnAccent
 import com.example.ui.theme.PohPurple
 import com.example.ui.theme.PohSuccess
 import com.example.ui.theme.PohSuccessBg
-import com.example.ui.theme.PohSurfaceElevated
 import com.example.ui.theme.PohTealAccent
 import com.example.ui.theme.PohTealPrimary
 import com.example.ui.theme.PohTextMuted
 import com.example.ui.theme.PohTextPrimary
 import com.example.ui.theme.PohTextSecondary
+import com.example.ui.theme.PohThemeState
 import com.example.ui.theme.PohWarning
 import com.example.ui.theme.PohWarningBg
 import com.example.ui.theme.FixedGlassTopBar
@@ -117,7 +123,6 @@ import com.example.ui.theme.formatRupiahCompact
 import com.example.ui.theme.rememberIsListScrolled
 import com.example.viewmodel.PohAdminUiState
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RingkasanScreen(
     state: PohAdminUiState,
@@ -475,145 +480,360 @@ fun RingkasanScreen(
         )
     }
 
-    // Notifications Modal Bottom Sheet (GET / PATCH admin/notifications)
+    // Top-Anchored Redesigned Notification Peek Drawer (GET / PATCH admin/notifications)
     if (showNotificationsSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showNotificationsSheet = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = PohSurfaceElevated,
-            contentColor = PohTextPrimary
+        TopNotificationsPeekDialog(
+            notifications = state.notifications,
+            unreadCount = state.unreadNotificationsCount,
+            onDismiss = { showNotificationsSheet = false },
+            onMarkAllRead = onMarkAllNotificationsRead,
+            onOpenNotification = { notif ->
+                showNotificationsSheet = false
+                onOpenNotification(notif)
+            }
+        )
+    }
+}
+
+@Composable
+private fun TopNotificationsPeekDialog(
+    notifications: List<BillingNotification>,
+    unreadCount: Int,
+    onDismiss: () -> Unit,
+    onMarkAllRead: () -> Unit,
+    onOpenNotification: (BillingNotification) -> Unit
+) {
+    val isDark = PohThemeState.isDark
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+
+    val slideProgress by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.78f,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "top_notif_slide"
+    )
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    (if (isDark) Color(0xBD040908) else Color(0x780C1F1C))
+                        .copy(alpha = (if (isDark) 0.74f else 0.45f) * slideProgress)
+                )
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
+                )
+                .statusBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            contentAlignment = Alignment.TopCenter
         ) {
-            Column(
+            val panelShape = RoundedCornerShape(28.dp)
+            Box(
                 modifier = Modifier
+                    .widthIn(max = 560.dp)
                     .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 18.dp, vertical = 8.dp)
-                    .padding(bottom = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        GlassIconBadge(icon = PohIcons.Bell, tint = PohMint)
-                        Column {
-                            Text(
-                                text = "Notifikasi Tagihan",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = PohTextPrimary
-                            )
-                            Text(
-                                text = "${state.unreadNotificationsCount} belum dibaca",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = PohTextSecondary
-                            )
-                        }
+                    .graphicsLayer {
+                        alpha = slideProgress.coerceIn(0f, 1f)
+                        translationY = (1f - slideProgress) * -180f
+                        scaleX = 0.96f + 0.04f * slideProgress
+                        scaleY = 0.96f + 0.04f * slideProgress
                     }
-                    if (state.unreadNotificationsCount > 0) {
-                        GlassOutlinedButton(
-                            text = "Tandai Baca",
-                            onClick = onMarkAllNotificationsRead,
-                            icon = PohIcons.Check,
-                            tag = "mark_all_read_button"
+                    .clip(panelShape)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                if (isDark) Color(0xFA142723) else Color(0xFCFFFFFF),
+                                if (isDark) Color(0xFA0B1614) else Color(0xFAF2FAF7)
+                            )
+                        )
+                    )
+                    .drawBehind {
+                        if (size.width <= 0f || size.height <= 0f) return@drawBehind
+                        val glowR = (size.width * 0.65f).coerceAtLeast(1f)
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    PohMint.copy(alpha = if (isDark) 0.16f else 0.10f),
+                                    Color.Transparent
+                                ),
+                                center = Offset(size.width * 0.85f, 0f),
+                                radius = glowR
+                            ),
+                            radius = glowR,
+                            center = Offset(size.width * 0.85f, 0f)
                         )
                     }
-                }
-
-                if (state.notifications.isEmpty()) {
-                    GlassEmptyState(
-                        icon = PohIcons.Bell,
-                        title = "Tidak Ada Notifikasi",
-                        subtitle = "Belum ada pengingat tagihan untuk toko Anda."
+                    .border(
+                        width = 1.2.dp,
+                        brush = Brush.linearGradient(
+                            listOf(
+                                PohMint.copy(alpha = 0.60f),
+                                PohTealAccent.copy(alpha = 0.28f),
+                                PohBorderSubtle
+                            )
+                        ),
+                        shape = panelShape
                     )
-                } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 460.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    )
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                    .testTag("top_notifications_peek")
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    // Header row: Bell Badge + Title + Unread Pill + Mark All + Close
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        items(state.notifications, key = { it.id }) { notif ->
-                            val tint = when {
-                                notif.stage.startsWith("H+") -> PohDanger
-                                notif.stage == "H-0" -> PohWarning
-                                else -> PohMint
-                            }
-                            GlassCard(
-                                highlightBorder = notif.isUnread,
-                                contentPadding = PaddingValues(14.dp),
-                                onClick = {
-                                    showNotificationsSheet = false
-                                    onOpenNotification(notif)
-                                }
-                            ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            GlassIconBadge(
+                                icon = PohIcons.Bell,
+                                tint = PohMint,
+                                size = 40.dp,
+                                iconSize = 19.dp
+                            )
+                            Column {
                                 Row(
-                                    verticalAlignment = Alignment.Top,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    GlassIconBadge(
-                                        icon = PohIcons.Money,
-                                        tint = tint,
-                                        bgColor = tint.copy(alpha = 0.16f),
-                                        size = 38.dp,
-                                        iconSize = 18.dp
+                                    Text(
+                                        text = "Pusat Notifikasi",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = PohTextPrimary,
+                                        fontWeight = FontWeight.Bold
                                     )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                StatusPill(text = notif.stage.ifBlank { "Info" }, color = tint)
-                                                Text(
-                                                    text = notif.period,
-                                                    style = MonoMetricSmall,
-                                                    color = PohTextSecondary
-                                                )
+                                    StatusPill(
+                                        text = if (unreadCount > 0) "$unreadCount Baru" else "Terbaca",
+                                        color = if (unreadCount > 0) PohWarning else PohSuccess
+                                    )
+                                }
+                                Text(
+                                    text = "Pengingat tagihan & info toko",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = PohTextSecondary
+                                )
+                            }
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (unreadCount > 0) {
+                                Surface(
+                                    onClick = onMarkAllRead,
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = PohTealPrimary.copy(alpha = if (isDark) 0.28f else 0.14f),
+                                    border = BorderStroke(1.dp, PohMint.copy(alpha = 0.42f)),
+                                    modifier = Modifier.testTag("mark_all_read_button")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(PohIcons.Check, contentDescription = null, tint = PohMint, modifier = Modifier.size(13.dp))
+                                        Text("Baca Semua", style = MaterialTheme.typography.labelSmall, color = PohMint, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                            Surface(
+                                onClick = onDismiss,
+                                shape = CircleShape,
+                                color = PohGlassFillLight,
+                                border = BorderStroke(1.dp, PohBorderSubtle),
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .testTag("close_notifications_peek")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(PohIcons.X, contentDescription = "Tutup notifikasi", tint = PohTextSecondary, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+
+                    // Notification Feed
+                    if (notifications.isEmpty()) {
+                        GlassInnerBox(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(18.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(PohIcons.CheckCircle, contentDescription = null, tint = PohMint, modifier = Modifier.size(28.dp))
+                                Text(
+                                    text = "Semua Beres!",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = PohTextPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Belum ada pengingat tagihan baru untuk toko Anda.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = PohTextSecondary
+                                )
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 420.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            items(notifications, key = { it.id }) { notif ->
+                                val tint = when {
+                                    notif.stage.startsWith("H+") -> PohDanger
+                                    notif.stage == "H-0" -> PohWarning
+                                    else -> PohMint
+                                }
+                                val itemShape = RoundedCornerShape(18.dp)
+                                Surface(
+                                    onClick = { onOpenNotification(notif) },
+                                    shape = itemShape,
+                                    color = if (notif.isUnread) {
+                                        if (isDark) Color(0xFF152C26) else Color(0xFFFFFFFF)
+                                    } else {
+                                        PohGlassInset
+                                    },
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (notif.isUnread) tint.copy(alpha = 0.50f) else PohBorderSubtle
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .drawBehind {
+                                                if (notif.isUnread) {
+                                                    drawRect(
+                                                        color = tint,
+                                                        topLeft = Offset.Zero,
+                                                        size = Size(3.5.dp.toPx(), size.height)
+                                                    )
+                                                }
                                             }
-                                            if (notif.isUnread) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(8.dp)
-                                                        .clip(CircleShape)
-                                                        .background(PohMint)
-                                                )
-                                            }
-                                        }
-                                        Spacer(modifier = Modifier.height(6.dp))
-                                        Text(
-                                            text = notif.message,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = PohTextPrimary
+                                            .padding(start = 14.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+                                        verticalAlignment = Alignment.Top,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        GlassIconBadge(
+                                            icon = PohIcons.Money,
+                                            tint = tint,
+                                            bgColor = tint.copy(alpha = 0.16f),
+                                            size = 36.dp,
+                                            iconSize = 17.dp
                                         )
-                                        Spacer(modifier = Modifier.height(6.dp))
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    StatusPill(text = notif.stage.ifBlank { "Info" }, color = tint)
+                                                    Text(
+                                                        text = notif.period,
+                                                        style = MonoMetricSmall,
+                                                        color = PohTextSecondary
+                                                    )
+                                                }
+                                                if (notif.isUnread) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(8.dp)
+                                                            .clip(CircleShape)
+                                                            .background(tint)
+                                                    )
+                                                }
+                                            }
+                                            Spacer(modifier = Modifier.height(6.dp))
                                             Text(
-                                                text = formatRupiah(notif.amount.toLong()),
-                                                style = MonoMetricSmall,
-                                                color = PohMint
+                                                text = notif.message,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = PohTextPrimary
                                             )
-                                            Text(
-                                                text = formatIsoToWib(notif.sentAt),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = PohTextMuted
-                                            )
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = formatRupiah(notif.amount.toLong()),
+                                                    style = MonoMetricSmall,
+                                                    color = PohMint,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    Text(
+                                                        text = formatIsoToWib(notif.sentAt),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = PohTextMuted
+                                                    )
+                                                    Icon(
+                                                        imageVector = PohIcons.ChevronRight,
+                                                        contentDescription = null,
+                                                        tint = PohMint,
+                                                        modifier = Modifier.size(13.dp)
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
+                    }
+
+                    // Top-sheet bottom pull handle & dismiss cue
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(44.dp)
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(PohBorderGlass)
+                        )
                     }
                 }
             }

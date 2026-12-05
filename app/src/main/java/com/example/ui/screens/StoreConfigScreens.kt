@@ -36,12 +36,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -78,10 +76,12 @@ import com.example.ui.theme.GlassPrimaryButton
 import com.example.ui.theme.GlassSwitch
 import com.example.ui.theme.GlassTextField
 import com.example.ui.theme.MonoMetricSmall
+import com.example.ui.theme.PohAlertTone
 import com.example.ui.theme.PohBorderGlass
 import com.example.ui.theme.PohBottomNavClearance
 import com.example.ui.theme.PohDanger
 import com.example.ui.theme.PohDangerBg
+import com.example.ui.theme.PohGlassDialog
 import com.example.ui.theme.PohGlassFill
 import com.example.ui.theme.PohInfo
 import com.example.ui.theme.PohMint
@@ -675,62 +675,53 @@ private fun BankAccountEditorDialog(
     var holder by remember { mutableStateOf(bank?.holder ?: "") }
     var holderTouched by remember { mutableStateOf(false) }
 
-    AlertDialog(
+    PohGlassDialog(
         onDismissRequest = onDismiss,
-        containerColor = PohSurfaceElevated,
-        titleContentColor = PohTextPrimary,
-        textContentColor = PohTextSecondary,
-        title = { Text(if (bank == null) "Tambah Rekening Bank" else "Edit Rekening Bank") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                GlassTextField(
-                    value = bankName,
-                    onValueChange = {
-                        bankTouched = true
-                        bankName = it
-                    },
-                    label = "Nama Bank",
-                    placeholder = "BCA / Mandiri / BRI / BNI",
-                    errorText = if (bankTouched && bankName.isBlank()) "Nama bank wajib diisi" else null
-                )
-                GlassTextField(
-                    value = number,
-                    onValueChange = {
-                        numberTouched = true
-                        number = it.filter(Char::isDigit)
-                    },
-                    label = "Nomor Rekening",
-                    errorText = if (numberTouched && number.length < 4) "Nomor rekening minimal 4 digit" else null,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                )
-                GlassTextField(
-                    value = holder,
-                    onValueChange = {
-                        holderTouched = true
-                        holder = it
-                    },
-                    label = "Atas Nama",
-                    errorText = if (holderTouched && holder.isBlank()) "Nama pemilik rekening wajib diisi" else null
-                )
-            }
-        },
+        title = if (bank == null) "Tambah Rekening Bank" else "Edit Rekening Bank",
+        subtitle = "Tujuan transfer pelanggan toko",
+        tone = PohAlertTone.BRAND,
+        icon = PohIcons.Card,
+        tag = "bank_account_editor_dialog",
         confirmButton = {
             GlassPrimaryButton(
                 text = "Simpan",
                 icon = PohIcons.Check,
                 enabled = bankName.isNotBlank() && number.length >= 4 && holder.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
                 onClick = { onSave(bankName, number, holder) }
             )
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Batal", color = PohTextSecondary)
-            }
         }
-    )
+    ) {
+        GlassTextField(
+            value = bankName,
+            onValueChange = {
+                bankTouched = true
+                bankName = it
+            },
+            label = "Nama Bank",
+            placeholder = "BCA / Mandiri / BRI / BNI",
+            errorText = if (bankTouched && bankName.isBlank()) "Nama bank wajib diisi" else null
+        )
+        GlassTextField(
+            value = number,
+            onValueChange = {
+                numberTouched = true
+                number = it.filter(Char::isDigit)
+            },
+            label = "Nomor Rekening",
+            errorText = if (numberTouched && number.length < 4) "Nomor rekening minimal 4 digit" else null,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+        )
+        GlassTextField(
+            value = holder,
+            onValueChange = {
+                holderTouched = true
+                holder = it
+            },
+            label = "Atas Nama",
+            errorText = if (holderTouched && holder.isBlank()) "Nama pemilik rekening wajib diisi" else null
+        )
+    }
 }
 
 // ============================================================================

@@ -33,14 +33,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -68,6 +66,7 @@ import com.example.ui.icons.PohIcons
 import com.example.ui.theme.GlassCard
 import com.example.ui.theme.GlassEmptyState
 import com.example.ui.theme.GlassIconBadge
+import com.example.ui.theme.GlassInnerBox
 import com.example.ui.theme.GlassOutlinedButton
 import com.example.ui.theme.GlassOverlayLoadingBar
 import com.example.ui.theme.GlassPrimaryButton
@@ -77,10 +76,12 @@ import com.example.ui.theme.GlassSegmentedControl
 import com.example.ui.theme.GlassSwitch
 import com.example.ui.theme.GlassTextField
 import com.example.ui.theme.MonoMetricSmall
+import com.example.ui.theme.PohAlertTone
 import com.example.ui.theme.PohBorderGlass
 import com.example.ui.theme.PohBottomNavClearance
 import com.example.ui.theme.PohDanger
 import com.example.ui.theme.PohDangerBg
+import com.example.ui.theme.PohGlassDialog
 import com.example.ui.theme.PohGlassFill
 import com.example.ui.theme.PohInfo
 import com.example.ui.theme.PohInfoBg
@@ -353,59 +354,67 @@ fun ProdukScreen(
     }
 
     deletingProduct?.let { target ->
-        AlertDialog(
+        PohGlassDialog(
             onDismissRequest = { deletingProduct = null },
-            containerColor = PohSurfaceElevated,
-            titleContentColor = PohTextPrimary,
-            textContentColor = PohTextSecondary,
-            title = { Text("Hapus Produk?") },
-            text = { Text("Produk \"${target.name}\" akan dihapus permanen dari katalog toko.") },
+            title = "Hapus Produk?",
+            subtitle = "Aksi permanen katalog toko",
+            tone = PohAlertTone.DANGER,
+            icon = PohIcons.Trash,
+            tag = "delete_product_dialog",
             confirmButton = {
                 GlassPrimaryButton(
                     text = "Hapus",
                     icon = PohIcons.Trash,
                     containerColor = PohDanger,
                     contentColor = Color.White,
+                    modifier = Modifier.fillMaxWidth(),
                     onClick = {
                         onDeleteProduct(target.id)
                         deletingProduct = null
                     }
                 )
-            },
-            dismissButton = {
-                TextButton(onClick = { deletingProduct = null }) {
-                    Text("Batal", color = PohTextSecondary)
-                }
             }
-        )
+        ) {
+            GlassInnerBox {
+                Text(
+                    text = "Produk \"${target.name}\" akan dihapus permanen dari katalog toko.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PohTextSecondary
+                )
+            }
+        }
     }
 
     deletingCategory?.let { target ->
-        AlertDialog(
+        PohGlassDialog(
             onDismissRequest = { deletingCategory = null },
-            containerColor = PohSurfaceElevated,
-            titleContentColor = PohTextPrimary,
-            textContentColor = PohTextSecondary,
-            title = { Text("Hapus Kategori?") },
-            text = { Text("Kategori \"${target.name}\" akan dihapus. Produk terkait tetap ada (menjadi tanpa kategori).") },
+            title = "Hapus Kategori?",
+            subtitle = "Produk tetap tersimpan aman",
+            tone = PohAlertTone.DANGER,
+            icon = PohIcons.Trash,
+            tag = "delete_category_dialog",
             confirmButton = {
                 GlassPrimaryButton(
                     text = "Hapus",
                     icon = PohIcons.Trash,
                     containerColor = PohDanger,
                     contentColor = Color.White,
+                    modifier = Modifier.fillMaxWidth(),
                     onClick = {
                         onDeleteCategory(target.id)
                         deletingCategory = null
                     }
                 )
-            },
-            dismissButton = {
-                TextButton(onClick = { deletingCategory = null }) {
-                    Text("Batal", color = PohTextSecondary)
-                }
             }
-        )
+        ) {
+            GlassInnerBox {
+                Text(
+                    text = "Kategori \"${target.name}\" akan dihapus. Produk terkait tetap ada (menjadi tanpa kategori).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PohTextSecondary
+                )
+            }
+        }
     }
 }
 
@@ -845,37 +854,33 @@ private fun CategoryEditorDialog(
     var name by remember { mutableStateOf(category?.name ?: "") }
     var nameTouched by remember { mutableStateOf(false) }
 
-    AlertDialog(
+    PohGlassDialog(
         onDismissRequest = onDismiss,
-        containerColor = PohSurfaceElevated,
-        titleContentColor = PohTextPrimary,
-        textContentColor = PohTextSecondary,
-        title = { Text(if (category == null) "Tambah Kategori" else "Edit Kategori") },
-        text = {
-            GlassTextField(
-                value = name,
-                onValueChange = {
-                    nameTouched = true
-                    if (it.length <= 50) name = it
-                },
-                label = "Nama Kategori (maks 50)",
-                placeholder = "Contoh: Minuman Dingin",
-                errorText = if (nameTouched && name.isBlank()) "Nama kategori wajib diisi" else null,
-                tag = "category_name_input"
-            )
-        },
+        title = if (category == null) "Tambah Kategori" else "Edit Kategori",
+        subtitle = "Pengelompokan produk menu",
+        tone = PohAlertTone.BRAND,
+        icon = PohIcons.Layers,
+        tag = "category_editor_dialog",
         confirmButton = {
             GlassPrimaryButton(
                 text = "Simpan",
                 icon = PohIcons.Check,
                 enabled = name.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
                 onClick = { onSave(name) }
             )
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Batal", color = PohTextSecondary)
-            }
         }
-    )
+    ) {
+        GlassTextField(
+            value = name,
+            onValueChange = {
+                nameTouched = true
+                if (it.length <= 50) name = it
+            },
+            label = "Nama Kategori (maks 50)",
+            placeholder = "Contoh: Minuman Dingin",
+            errorText = if (nameTouched && name.isBlank()) "Nama kategori wajib diisi" else null,
+            tag = "category_name_input"
+        )
+    }
 }

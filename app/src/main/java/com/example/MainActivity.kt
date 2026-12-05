@@ -1,12 +1,17 @@
 package com.example
 
+import android.Manifest
+import android.content.Intent
 import android.graphics.Color as AndroidColor
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -45,7 +50,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -81,6 +85,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.model.BottomTab
 import com.example.data.model.MoreScreen
 import com.example.data.network.PohNetworkProvider
+import com.example.fcm.PohFcmManager
 import com.example.util.NetworkMonitor
 import com.example.util.OrderAlertNotifier
 import kotlinx.coroutines.delay
@@ -106,9 +111,10 @@ import com.example.ui.theme.PohBorderSubtle
 import com.example.ui.theme.PohCharcoalBg
 import com.example.ui.theme.PohDanger
 import com.example.ui.theme.PohGlassNavFill
+import com.example.ui.theme.PohGlassToastBanner
 import com.example.ui.theme.PohMint
+import com.example.ui.theme.PohOfflineGlassBanner
 import com.example.ui.theme.PohOrderTheme
-import com.example.ui.theme.PohSnackbarBg
 import com.example.ui.theme.PohTealAccent
 import com.example.ui.theme.PohTealPrimary
 import com.example.ui.theme.PohTextMuted
@@ -120,13 +126,22 @@ import com.example.viewmodel.AuthStatus
 import com.example.viewmodel.PohAdminUiState
 import com.example.viewmodel.PohAdminViewModel
 
+data class PendingNotificationRoute(
+    val orderId: String?,
+    val nonce: Long
+)
+
 class MainActivity : ComponentActivity() {
+    private var pendingNotificationRoute by mutableStateOf<PendingNotificationRoute?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         PohNetworkProvider.init(applicationContext)
         PohThemeState.init(applicationContext)
         NetworkMonitor.init(applicationContext)
         OrderAlertNotifier.ensureChannel(applicationContext)
+        PohFcmManager.init(applicationContext)
+        handleNotificationIntent(intent)
         val initialBarStyle = if (PohThemeState.isDark) {
             SystemBarStyle.dark(AndroidColor.TRANSPARENT)
         } else {
@@ -147,15 +162,42 @@ class MainActivity : ComponentActivity() {
                 }
             }
             PohOrderTheme(darkTheme = isDark) {
-                PohOrderAdminApp()
+                PohOrderAdminApp(
+                    pendingNotificationRoute = pendingNotificationRoute,
+                    onNotificationRouteConsumed = { pendingNotificationRoute = null }
+                )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleNotificationIntent(intent)
+    }
+
+    private fun handleNotificationIntent(intent: Intent?) {
+        if (intent == null) return
+        val orderId = intent.getStringExtra(PohFcmManager.EXTRA_ORDER_ID)
+            ?: intent.getStringExtra("orderId")
+        val isFromOrderNotification = intent.action == PohFcmManager.ACTION_OPEN_ORDER ||
+            !orderId.isNullOrBlank()
+        if (isFromOrderNotification) {
+            pendingNotificationRoute = PendingNotificationRoute(
+                orderId = orderId?.trim()?.takeIf { it.isNotEmpty() },
+                nonce = System.nanoTime()
+            )
+            intent.removeExtra(PohFcmManager.EXTRA_ORDER_ID)
+            intent.removeExtra("orderId")
         }
     }
 }
 
 @Composable
 fun PohOrderAdminApp(
-    viewModel: PohAdminViewModel = viewModel()
+    viewModel: PohAdminViewModel = viewModel(),
+    pendingNotificationRoute: PendingNotificationRoute? = null,
+    onNotificationRouteConsumed: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val isOnline by NetworkMonitor.isOnline.collectAsStateWithLifecycle()
@@ -168,6 +210,33 @@ fun PohOrderAdminApp(
     var forceReplaySplash by remember { mutableStateOf(false) }
     var enteredLoginFromStep3 by remember { mutableStateOf(false) }
     var loginEntranceNonce by remember { mutableIntStateOf(0) }
+    val showSplash = !hasSeenSplash || forceReplaySplash
+
+    val fcmNotificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        // Do not force or prompt again if denied; token registration proceeds regardless.
+    }
+
+    LaunchedEffect(state.authStatus, showSplash) {
+        if (state.authStatus == AuthStatus.AUTHENTICATED &&
+            !showSplash &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !PohFcmManager.hasNotificationPermission(context) &&
+            !PohFcmManager.hasRequestedNotificationPermission(context)
+        ) {
+            PohFcmManager.markNotificationPermissionRequested(context)
+            fcmNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    LaunchedEffect(pendingNotificationRoute, state.authStatus, showSplash) {
+        val route = pendingNotificationRoute
+        if (route != null && state.authStatus == AuthStatus.AUTHENTICATED && !showSplash) {
+            viewModel.openOrderFromNotification(route.orderId)
+            onNotificationRouteConsumed()
+        }
+    }
 
     LaunchedEffect(isOnline) {
         viewModel.onConnectivityChanged(isOnline)
@@ -193,7 +262,6 @@ fun PohOrderAdminApp(
         }
     }
 
-    val showSplash = !hasSeenSplash || forceReplaySplash
     val shouldBackToRingkasan = state.authStatus == AuthStatus.AUTHENTICATED &&
         !showSplash &&
         state.currentTab != BottomTab.RINGKASAN &&
@@ -328,55 +396,25 @@ fun PohOrderAdminApp(
             // Offline Glass Status Banner
             AnimatedVisibility(
                 visible = !state.isOnline && !showSplash,
-                enter = fadeIn(tween(200)) + expandVertically(),
+                enter = fadeIn(tween(220)) + expandVertically(),
                 exit = fadeOut(tween(180)) + shrinkVertically(),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 6.dp)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = PohDanger.copy(alpha = 0.92f),
-                    shadowElevation = 8.dp,
-                    modifier = Modifier.testTag("offline_status_banner")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = PohIcons.Alert,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "Koneksi internet terputus — menunggu jaringan...",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color.White,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
+                PohOfflineGlassBanner()
             }
 
-            // Global Dark Glass Snackbar
+            // Global Theme-Adaptive Top Glass Toast Alert
             SnackbarHost(
                 hostState = snackbarHostState,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = if (!state.isOnline && !showSplash) 52.dp else 10.dp)
+                    .padding(horizontal = 16.dp, vertical = if (!state.isOnline && !showSplash) 68.dp else 10.dp)
             ) { data ->
-                Snackbar(
-                    snackbarData = data,
-                    containerColor = PohSnackbarBg,
-                    contentColor = PohTextPrimary,
-                    actionColor = PohMint,
-                    shape = RoundedCornerShape(16.dp)
-                )
+                PohGlassToastBanner(snackbarData = data)
             }
         }
     }

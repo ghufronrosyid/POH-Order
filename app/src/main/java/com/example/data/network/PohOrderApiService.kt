@@ -23,6 +23,8 @@ import com.example.data.model.FaqSingleResponse
 import com.example.data.model.FaqSuggestionActionRequest
 import com.example.data.model.FaqSuggestionsResponse
 import com.example.data.model.FaqsListResponse
+import com.example.data.model.FcmTokenDeleteRequest
+import com.example.data.model.FcmTokenRegisterRequest
 import com.example.data.model.LaporanResponse
 import com.example.data.model.LoginRequest
 import com.example.data.model.LoginResponse
@@ -57,6 +59,7 @@ import retrofit2.converter.moshi.MoshiConverterFactory
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.HTTP
 import retrofit2.http.Multipart
 import retrofit2.http.PATCH
 import retrofit2.http.POST
@@ -240,6 +243,13 @@ interface PohOrderApiService {
 
     @PATCH("admin/notifications")
     suspend fun markNotificationsRead(@Body body: MarkNotificationsReadRequest): Response<OkResponse>
+
+    // --- FCM Push Token ---
+    @POST("admin/fcm-token")
+    suspend fun registerFcmToken(@Body body: FcmTokenRegisterRequest): Response<OkResponse>
+
+    @HTTP(method = "DELETE", path = "admin/fcm-token", hasBody = true)
+    suspend fun deleteFcmToken(@Body body: FcmTokenDeleteRequest): Response<OkResponse>
 }
 
 object PohNetworkProvider {
@@ -288,7 +298,8 @@ object PohNetworkProvider {
             val request = chain.request()
             val response = chain.proceed(request)
             val isLoginCall = request.url.encodedPath.endsWith("/auth/login")
-            if (response.code == 401 && !isLoginCall) {
+            val isFcmTokenCall = request.url.encodedPath.endsWith("/admin/fcm-token")
+            if (response.code == 401 && !isLoginCall && !isFcmTokenCall) {
                 cookieJar.clearCookies()
                 _unauthorizedEvents.tryEmit(Unit)
             }

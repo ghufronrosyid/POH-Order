@@ -29,12 +29,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,10 +63,12 @@ import androidx.core.content.FileProvider
 import java.io.File
 import com.example.ui.theme.MonoMetricLarge
 import com.example.ui.theme.MonoMetricSmall
+import com.example.ui.theme.PohAlertTone
 import com.example.ui.theme.PohBorderGlass
 import com.example.ui.theme.PohBorderSubtle
 import com.example.ui.theme.PohBottomNavClearance
 import com.example.ui.theme.PohCharcoalDeep
+import com.example.ui.theme.PohGlassDialog
 import com.example.ui.theme.PohGlassFill
 import com.example.ui.theme.PohGlassInset
 import com.example.ui.theme.PohMint
@@ -458,24 +458,15 @@ fun LaporanScreen(
             }
         }
 
-        AlertDialog(
+        PohGlassDialog(
             onDismissRequest = { showPrintDialog = false },
-            containerColor = PohSurfaceElevated,
-            titleContentColor = PohTextPrimary,
-            textContentColor = PohTextSecondary,
-            title = { Text("Cetak Laporan ${state.reportPeriod.label}") },
-            text = {
-                Box(
-                    modifier = Modifier
-                        .heightIn(max = 360.dp)
-                        .verticalScroll(rememberScrollState())
-                ) {
-                    GlassInnerBox {
-                        Text(text = reportText, style = MonoMetricSmall, color = PohTextPrimary)
-                    }
-                }
-            },
-            confirmButton = {
+            title = "Cetak Laporan ${state.reportPeriod.label}",
+            subtitle = periodSubtitle,
+            tone = PohAlertTone.BRAND,
+            icon = PohIcons.Printer,
+            scrollableBody = false,
+            tag = "print_report_dialog",
+            footerContent = {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -542,30 +533,47 @@ fun LaporanScreen(
                             }
                         )
                     }
-                    GlassPrimaryButton(
-                        text = "Cetak / PDF",
-                        icon = PohIcons.Printer,
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        tag = "confirm_print_pdf_button",
-                        onClick = {
-                            showPrintDialog = false
-                            PohPrintHelper.printSalesReport(
-                                context = context,
-                                storeName = state.displayStoreName,
-                                periodLabel = state.reportPeriod.label,
-                                periodSubtitle = periodSubtitle,
-                                laporan = laporan,
-                                onError = onShowMessage
-                            )
-                        }
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showPrintDialog = false }) {
-                    Text("Tutup", color = PohTextSecondary)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        GlassOutlinedButton(
+                            text = "Tutup",
+                            tint = PohTextSecondary,
+                            onClick = { showPrintDialog = false },
+                            modifier = Modifier.weight(0.8f)
+                        )
+                        GlassPrimaryButton(
+                            text = "Cetak / PDF",
+                            icon = PohIcons.Printer,
+                            modifier = Modifier.weight(1.4f),
+                            tag = "confirm_print_pdf_button",
+                            onClick = {
+                                showPrintDialog = false
+                                PohPrintHelper.printSalesReport(
+                                    context = context,
+                                    storeName = state.displayStoreName,
+                                    periodLabel = state.reportPeriod.label,
+                                    periodSubtitle = periodSubtitle,
+                                    laporan = laporan,
+                                    onError = onShowMessage
+                                )
+                            }
+                        )
+                    }
                 }
             }
-        )
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 320.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                GlassInnerBox(modifier = Modifier.fillMaxWidth()) {
+                    Text(text = reportText, style = MonoMetricSmall, color = PohTextPrimary)
+                }
+            }
+        }
     }
 }
