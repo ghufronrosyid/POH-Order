@@ -474,7 +474,7 @@ private fun ChangePasswordDialog(
                 PasswordInputField(
                     value = newPassword,
                     onValueChange = { newPassword = it },
-                    label = "Password Baru (min 6 karakter)"
+                    label = "Password Baru (min 8 karakter)"
                 )
                 PasswordInputField(
                     value = confirmPassword,
@@ -494,7 +494,7 @@ private fun ChangePasswordDialog(
             GlassPrimaryButton(
                 text = "Ubah Password",
                 icon = PohIcons.Check,
-                enabled = !isBusy && currentPassword.isNotBlank() && newPassword.length >= 6 && !mismatch && confirmPassword.isNotEmpty(),
+                enabled = !isBusy && currentPassword.isNotBlank() && newPassword.length >= 8 && !mismatch && confirmPassword.isNotEmpty(),
                 onClick = { onSubmit(currentPassword, newPassword) }
             )
         },

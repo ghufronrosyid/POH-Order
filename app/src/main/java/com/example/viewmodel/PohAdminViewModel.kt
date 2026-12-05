@@ -347,8 +347,8 @@ class PohAdminViewModel(
             showMessage("Password saat ini wajib diisi")
             return
         }
-        if (newPassword.length < 6) {
-            showMessage("Password baru minimal 6 karakter")
+        if (newPassword.length < 8) {
+            showMessage("Password baru minimal 8 karakter")
             return
         }
         viewModelScope.launch {
