@@ -16,6 +16,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -56,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -828,6 +832,7 @@ fun TagihanScreen(
                 item(key = topInvoice.id) {
                     BillingInvoiceCard(
                         invoice = topInvoice,
+                        packageName = billing.tenant.packageName,
                         paymentMethods = activeMethods,
                         isMutating = state.isMutating,
                         onRefresh = onRefresh,
@@ -884,8 +889,10 @@ fun TagihanScreen(
 }
 
 @Composable
+@Composable
 private fun BillingInvoiceCard(
     invoice: Invoice,
+    packageName: String,
     paymentMethods: List<BillingPaymentMethod>,
     isMutating: Boolean,
     onRefresh: () -> Unit,
@@ -909,27 +916,25 @@ private fun BillingInvoiceCard(
     val proofFullUrl = resolvePohImageUrl(invoice.proofUrl)
     val ai = invoice.aiCheckResult
     val aiFlag = AiFlag.fromApi(ai?.flag)
+    val pkgLabel = packageName.ifBlank { "Langganan" }
+    val overdueDays = invoice.overdueDays ?: 0
+    val isOverdue = overdueDays > 0 && st != InvoiceStatus.LUNAS
 
     GlassCard(
         highlightBorder = st == InvoiceStatus.BELUM_LUNAS,
-        contentPadding = PaddingValues(15.dp)
+        contentPadding = PaddingValues(15.dp),
+        modifier = Modifier.animateContentSize()
     ) {
+        // Baris atas — Tag (jenis tagihan) + Status, keduanya diutamakan.
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Semua tagihan di layar ini adalah bulanan — pill jenis tidak
-            // perlu lagi (dulu: "Setup" vs "Langganan").
-            Text(
-                text = invoice.period,
-                style = MonoMetricSmall,
-                color = PohTextMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
+            StatusPill(
+                text = "LANGGANAN",
+                color = PohTealAccent
             )
-            Spacer(modifier = Modifier.width(8.dp))
             StatusPill(
                 text = st.label,
                 color = statusColor,
@@ -939,23 +944,57 @@ private fun BillingInvoiceCard(
         }
 
         Spacer(modifier = Modifier.height(10.dp))
+        // Nama paket = judul utama card.
+        Text(
+            text = "Paket $pkgLabel",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = PohTextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = invoice.periodLabel ?: "Langganan ${invoice.period}",
-            style = MaterialTheme.typography.titleMedium,
-            color = PohTextPrimary
+            style = MaterialTheme.typography.bodyMedium,
+            color = PohTextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
-        Spacer(modifier = Modifier.height(4.dp))
+
+        Spacer(modifier = Modifier.height(10.dp))
+        // Jatuh tempo — ditonjolkan: label kecil + tanggal tebal + pill terlambat.
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Icon(PohIcons.Calendar, contentDescription = null, tint = PohTextMuted, modifier = Modifier.size(14.dp))
-            val overdueStr = invoice.overdueDays?.takeIf { it > 0 }?.let { " • Terlambat $it hari" }.orEmpty()
-            Text(
-                text = "Jatuh tempo: ${formatIsoDateOnlyWib(invoice.dueDate)}$overdueStr",
-                style = MaterialTheme.typography.bodySmall,
-                color = if ((invoice.overdueDays ?: 0) > 0 && st != InvoiceStatus.LUNAS) PohDanger else PohTextSecondary
+            Icon(
+                PohIcons.Calendar,
+                contentDescription = null,
+                tint = if (isOverdue) PohDanger else PohTealAccent,
+                modifier = Modifier.size(18.dp)
             )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Jatuh tempo",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = PohTextMuted
+                )
+                Text(
+                    text = formatIsoDateOnlyWib(invoice.dueDate),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isOverdue) PohDanger else PohTextPrimary
+                )
+            }
+            if (isOverdue) {
+                StatusPill(
+                    text = "Terlambat $overdueDays hari",
+                    color = PohDanger,
+                    backgroundColor = PohDangerBg
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -971,7 +1010,11 @@ private fun BillingInvoiceCard(
 
         if (st == InvoiceStatus.BELUM_LUNAS) {
             Spacer(modifier = Modifier.height(12.dp))
-            if (!paying) {
+            AnimatedVisibility(
+                visible = !paying,
+                enter = fadeIn(animationSpec = tween(200)) + expandVertically(animationSpec = tween(250)),
+                exit = fadeOut(animationSpec = tween(150)) + shrinkVertically(animationSpec = tween(200))
+            ) {
                 GlassPrimaryButton(
                     text = "Bayar",
                     icon = PohIcons.Money,
@@ -980,135 +1023,171 @@ private fun BillingInvoiceCard(
                     onClick = { paying = true },
                     modifier = Modifier.fillMaxWidth()
                 )
-            } else {
-                Text(
-                    text = "Pilih metode pembayaran:",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = PohTextSecondary
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    paymentMethods.forEach { method ->
-                        val selected = selectedMethod?.id == method.id
-                        Surface(
-                            onClick = { selectedMethod = method },
-                            shape = RoundedCornerShape(999.dp),
-                            color = if (selected) PohTealPrimary else PohGlassFill,
-                            border = BorderStroke(1.dp, if (selected) PohTealPrimary else PohBorderGlass),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+            }
+            AnimatedVisibility(
+                visible = paying,
+                enter = fadeIn(animationSpec = tween(200)) + expandVertically(animationSpec = tween(250)),
+                exit = fadeOut(animationSpec = tween(150)) + shrinkVertically(animationSpec = tween(200))
+            ) {
+                Column {
+                    Text(
+                        text = "Pilih metode pembayaran:",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = PohTextSecondary
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        paymentMethods.forEach { method ->
+                            val selected = selectedMethod?.id == method.id
+                            // Animasi chip: warna mengalir + skala "pop" saat dipilih.
+                            val chipBg by animateColorAsState(
+                                targetValue = if (selected) PohTealPrimary else PohGlassFill,
+                                animationSpec = tween(250), label = "chipBg"
+                            )
+                            val chipBorder by animateColorAsState(
+                                targetValue = if (selected) PohTealPrimary else PohBorderGlass,
+                                animationSpec = tween(250), label = "chipBorder"
+                            )
+                            val chipText by animateColorAsState(
+                                targetValue = if (selected) PohOnAccent else PohTextPrimary,
+                                animationSpec = tween(250), label = "chipText"
+                            )
+                            val chipScale by animateFloatAsState(
+                                targetValue = if (selected) 1.06f else 1f,
+                                animationSpec = spring(dampingRatio = 0.55f, stiffness = 500f),
+                                label = "chipScale"
+                            )
+                            Surface(
+                                onClick = { selectedMethod = method },
+                                shape = RoundedCornerShape(999.dp),
+                                color = chipBg,
+                                border = BorderStroke(1.dp, chipBorder),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .graphicsLayer(scaleX = chipScale, scaleY = chipScale)
                             ) {
-                                Text(
-                                    text = method.label.ifBlank { method.type },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (selected) PohOnAccent else PohTextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-                selectedMethod?.let { method ->
-                    Spacer(modifier = Modifier.height(10.dp))
-                    GlassInnerBox(contentPadding = PaddingValues(12.dp)) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            val methodImg = resolvePohImageUrl(method.imageUrl)
-                            if (methodImg != null) {
-                                AsyncImage(
-                                    model = methodImg,
-                                    imageLoader = PohNetworkProvider.imageLoader,
-                                    contentDescription = method.label,
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier
-                                        .size(180.dp)
-                                        .align(Alignment.CenterHorizontally)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .border(1.dp, PohBorderGlass, RoundedCornerShape(12.dp))
-                                        .clickable { onZoomImage(method.label, methodImg) }
-                                )
                                 Box(
                                     contentAlignment = Alignment.Center,
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                                 ) {
                                     Text(
-                                        text = "Ketuk gambar untuk memperbesar",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = PohTextMuted
+                                        text = method.label.ifBlank { method.type },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = chipText,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
-                            if (!method.accountNumber.isNullOrBlank()) {
-                                Text(
-                                    text = method.label.ifBlank { method.bankName ?: method.type },
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = PohMint
-                                )
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text(
-                                        text = "${method.bankName.orEmpty()} ${method.accountNumber}".trim(),
-                                        style = MonoMetricSmall,
-                                        color = PohTextPrimary,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Surface(
-                                        onClick = {
-                                            clipboardManager.setText(AnnotatedString(method.accountNumber))
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onShowMessage("Nomor rekening disalin")
-                                        },
-                                        shape = CircleShape,
-                                        color = PohTealAccent.copy(alpha = 0.16f),
-                                        border = BorderStroke(1.dp, PohTealAccent.copy(alpha = 0.35f)),
-                                        modifier = Modifier.size(32.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(PohIcons.Copy, contentDescription = "Salin nomor rekening", tint = PohTealAccent, modifier = Modifier.size(14.dp))
+                        }
+                    }
+                    AnimatedVisibility(
+                        visible = selectedMethod != null,
+                        enter = fadeIn(animationSpec = tween(200)) + expandVertically(animationSpec = tween(250)),
+                        exit = fadeOut(animationSpec = tween(150)) + shrinkVertically(animationSpec = tween(200))
+                    ) {
+                        val method = selectedMethod
+                        if (method != null) {
+                            Column {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                GlassInnerBox(contentPadding = PaddingValues(12.dp)) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        val methodImg = resolvePohImageUrl(method.imageUrl)
+                                        if (methodImg != null) {
+                                            AsyncImage(
+                                                model = methodImg,
+                                                imageLoader = PohNetworkProvider.imageLoader,
+                                                contentDescription = method.label,
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier
+                                                    .size(180.dp)
+                                                    .align(Alignment.CenterHorizontally)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .border(1.dp, PohBorderGlass, RoundedCornerShape(12.dp))
+                                                    .clickable { onZoomImage(method.label, methodImg) }
+                                            )
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Text(
+                                                    text = "Ketuk gambar untuk memperbesar",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = PohTextMuted
+                                                )
+                                            }
+                                        }
+                                        if (!method.accountNumber.isNullOrBlank()) {
+                                            Text(
+                                                text = method.label.ifBlank { method.bankName ?: method.type },
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = PohMint
+                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Text(
+                                                    text = "${method.bankName.orEmpty()} ${method.accountNumber}".trim(),
+                                                    style = MonoMetricSmall,
+                                                    color = PohTextPrimary,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                Surface(
+                                                    onClick = {
+                                                        clipboardManager.setText(AnnotatedString(method.accountNumber))
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        onShowMessage("Nomor rekening disalin")
+                                                    },
+                                                    shape = CircleShape,
+                                                    color = PohTealAccent.copy(alpha = 0.16f),
+                                                    border = BorderStroke(1.dp, PohTealAccent.copy(alpha = 0.35f)),
+                                                    modifier = Modifier.size(32.dp)
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Icon(PohIcons.Copy, contentDescription = "Salin nomor rekening", tint = PohTealAccent, modifier = Modifier.size(14.dp))
+                                                    }
+                                                }
+                                            }
+                                            if (!method.accountHolder.isNullOrBlank()) {
+                                                Text("a.n. ${method.accountHolder}", style = MaterialTheme.typography.bodySmall, color = PohTextSecondary)
+                                            }
+                                        }
+                                        if (!method.instructions.isNullOrBlank()) {
+                                            Text(method.instructions, style = MaterialTheme.typography.bodySmall, color = PohTextMuted)
                                         }
                                     }
                                 }
-                                if (!method.accountHolder.isNullOrBlank()) {
-                                    Text("a.n. ${method.accountHolder}", style = MaterialTheme.typography.bodySmall, color = PohTextSecondary)
-                                }
-                            }
-                            if (!method.instructions.isNullOrBlank()) {
-                                Text(method.instructions, style = MaterialTheme.typography.bodySmall, color = PohTextMuted)
                             }
                         }
                     }
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-                GlassPrimaryButton(
-                    text = if (proofFullUrl != null) "Ganti Bukti" else "Upload Bukti",
-                    icon = PohIcons.Upload,
-                    enabled = !isMutating,
-                    tag = "upload_invoice_proof_${invoice.id}",
-                    onClick = onUploadClick,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { paying = false; selectedMethod = null }
-                        .padding(vertical = 6.dp)
-                ) {
-                    Text(
-                        text = "Tutup",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = PohTextMuted
+                    Spacer(modifier = Modifier.height(10.dp))
+                    GlassPrimaryButton(
+                        text = if (proofFullUrl != null) "Ganti Bukti" else "Upload Bukti",
+                        icon = PohIcons.Upload,
+                        enabled = !isMutating,
+                        tag = "upload_invoice_proof_${invoice.id}",
+                        onClick = onUploadClick,
+                        modifier = Modifier.fillMaxWidth()
                     )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { paying = false; selectedMethod = null }
+                            .padding(vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "Tutup",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = PohTextMuted
+                        )
+                    }
                 }
             }
         } else if (st == InvoiceStatus.MENUNGGU_VERIFIKASI) {
@@ -1189,3 +1268,4 @@ private fun BillingInvoiceCard(
         }
     }
 }
+
