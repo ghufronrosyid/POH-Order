@@ -36,6 +36,9 @@ jobs:
         run: gradle testDebugUnitTest
 
   release:
+    # Hanya rilis bila job build (termasuk unit test) sukses — tanpa ini,
+    # APK bisa terbit walau unit test gagal, karena kedua job jalan paralel.
+    needs: build
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -73,16 +76,10 @@ jobs:
       - name: Rename APK
         run: cp app/build/outputs/apk/debug/app-debug.apk poh-order-admin-${{ github.ref_name }}.apk
 
+      # Hanya lampirkan APK — judul & deskripsi rilis TIDAK diisi di sini,
+      # supaya tidak menimpa judul/deskripsi yang sudah dibuat manual
+      # (dulu body hardcode FCM menimpa deskripsi rilis tiap versi).
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: poh-order-admin-${{ github.ref_name }}.apk
-          name: POH Order Admin ${{ github.ref_name }}
-          body: |
-            APK admin POH Order ${{ github.ref_name }}.
-
-            Build debug (ditandatangani debug key) dari commit ${{ github.sha }}.
-
-            Berisi perbaikan FCM: `google-services.json` di `app/` dan logout menghapus token FCM.
-
-            Cara pasang: unduh APK di bawah, instal di HP admin, lalu login.
