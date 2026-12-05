@@ -889,7 +889,6 @@ fun TagihanScreen(
 }
 
 @Composable
-@Composable
 private fun BillingInvoiceCard(
     invoice: Invoice,
     packageName: String,
