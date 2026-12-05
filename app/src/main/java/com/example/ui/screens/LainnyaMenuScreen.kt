@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -218,9 +219,15 @@ fun LainnyaMenuScreen(
                                 modifier = Modifier.weight(1f),
                                 tag = "copy_storefront_link_button",
                                 onClick = {
+                                    // Salin link + buka preview storefront di browser.
                                     clipboardManager.setText(AnnotatedString(storefrontUrl))
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onShowMessage("Link storefront disalin")
+                                    onShowMessage("Link storefront disalin — membuka preview toko")
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(storefrontUrl)))
+                                    }.onFailure {
+                                        onShowMessage("Link disalin, tapi preview toko tidak bisa dibuka")
+                                    }
                                 }
                             )
                             GlassPrimaryButton(
