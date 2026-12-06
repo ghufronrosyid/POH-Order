@@ -621,3 +621,209 @@ data class FcmTokenRegisterRequest(
 data class FcmTokenDeleteRequest(
     val token: String
 )
+
+// ============================================================================
+// Superadmin DTOs (mode native tersembunyi)
+// ============================================================================
+enum class SuperadminTab(val label: String) {
+    RINGKASAN("Ringkasan"),
+    KLIEN("Klien"),
+    TAGIHAN("Tagihan"),
+    LEADS("Leads"),
+    LAINNYA("Lainnya")
+}
+
+data class SuperadminUser(
+    val id: String = "",
+    val name: String = "",
+    val email: String = ""
+)
+
+data class SuperadminProfileResponse(
+    val ok: Boolean = false,
+    val user: SuperadminUser = SuperadminUser()
+)
+
+data class UpdateSuperadminProfileRequest(
+    val name: String,
+    val email: String
+)
+
+data class SuperadminInvoiceStats(
+    val total: Long = 0L,
+    val collected: Long = 0L,
+    val outstanding: Long = 0L,
+    val overdue: Int = 0,
+    val unpaid: Int = 0,
+    val pendingVerif: Int = 0
+)
+
+data class SuperadminDailyStat(
+    val date: String = "",
+    val count: Int = 0,
+    val omzet: Long = 0L
+)
+
+data class SuperadminStatsResponse(
+    val totalTenants: Int = 0,
+    val activeTenants: Int = 0,
+    val suspendedTenants: Int = 0,
+    val newTenantsThisMonth: Int = 0,
+    val totalOrders: Int = 0,
+    val totalOmzet: Long = 0L,
+    val monthOrders: Int = 0,
+    val monthOmzet: Long = 0L,
+    val totalUsers: Int = 0,
+    val mrr: Long = 0L,
+    val period: String = "",
+    val invoices: SuperadminInvoiceStats = SuperadminInvoiceStats(),
+    val leads: Map<String, Int> = emptyMap(),
+    val daily: List<SuperadminDailyStat> = emptyList()
+)
+
+data class SuperadminTenant(
+    val id: String = "",
+    val slug: String = "",
+    val name: String = "",
+    val industry: String = "",
+    @Json(name = "package") val packageName: String = "",
+    val status: String = "",
+    val trialEndsAt: String? = null,
+    val phone: String? = null,
+    val address: String? = null,
+    val monthlyFee: Long? = null,
+    val createdAt: String = "",
+    val billingSuspended: Boolean = false,
+    val orderCount: Int = 0,
+    val omzet: Long = 0L,
+    val invStatus: String? = null,
+    val invAmount: Long? = null,
+    val invDueDate: String? = null
+)
+
+data class SuperadminTenantsResponse(
+    val tenants: List<SuperadminTenant> = emptyList(),
+    val total: Int = 0,
+    val count: Int = 0,
+    val statusCounts: Map<String, Int> = emptyMap(),
+    val mrr: Long = 0L,
+    val period: String = "",
+    val pagination: PaginationInfo = PaginationInfo()
+)
+
+data class UpdateSuperadminTenantRequest(
+    val status: String? = null,
+    @Json(name = "package") val packageName: String? = null,
+    val action: String? = null
+)
+
+data class UpdateSuperadminTenantResponse(
+    val ok: Boolean = false,
+    val packageChanged: Boolean = false,
+    val monthlyFeeApplied: Boolean = false,
+    val trialEndsAt: String? = null
+)
+
+data class SuperadminInvoiceReminder(
+    val stage: String = "",
+    val message: String = "",
+    val sentAt: String = ""
+)
+
+data class SuperadminInvoice(
+    val id: String = "",
+    val period: String = "",
+    val kind: String = "LANGGANAN",
+    val amount: Long = 0L,
+    val status: String = "BELUM_LUNAS",
+    val dueDate: String = "",
+    val paidAt: String? = null,
+    val proofUrl: String? = null,
+    val aiCheckResult: ProofResult? = null,
+    val tenantId: String = "",
+    val tenantName: String = "",
+    val tenantSlug: String = "",
+    val tenantPackage: String = "",
+    val tenantStatus: String = "",
+    val tenantPhone: String? = null,
+    val monthlyFee: Long? = null,
+    val overdueDays: Int = 0,
+    val lastReminder: SuperadminInvoiceReminder? = null
+)
+
+data class SuperadminInvoiceSummary(
+    val total: Long = 0L,
+    val paid: Long = 0L,
+    val outstanding: Long = 0L,
+    val unpaidCount: Int = 0
+)
+
+data class SuperadminInvoicesResponse(
+    val period: String = "",
+    val periodLabel: String = "",
+    val summary: SuperadminInvoiceSummary = SuperadminInvoiceSummary(),
+    val periods: List<String> = emptyList(),
+    val invoices: List<SuperadminInvoice> = emptyList(),
+    val pagination: PaginationInfo = PaginationInfo()
+)
+
+data class UpdateSuperadminInvoiceRequest(
+    val status: String
+)
+
+data class UpdateSuperadminInvoiceResponse(
+    val ok: Boolean = false,
+    val reactivated: Boolean = false
+)
+
+data class RecheckSuperadminInvoiceResponse(
+    val ok: Boolean = false,
+    val result: ProofResult? = null,
+    val aiFailed: Boolean = false
+)
+
+data class SuperadminNotification(
+    val id: String = "",
+    val type: String = "",
+    val title: String = "",
+    val message: String = "",
+    val link: String? = null,
+    val readAt: String? = null,
+    val createdAt: String = ""
+) {
+    val isUnread: Boolean get() = readAt.isNullOrBlank()
+}
+
+data class SuperadminNotificationsResponse(
+    val notifications: List<SuperadminNotification> = emptyList(),
+    val unread: Int = 0
+)
+
+data class MarkSuperadminNotificationReadRequest(
+    val id: String? = null
+)
+
+data class SuperadminLead(
+    val id: String = "",
+    @Json(name = "session_id") val sessionId: String = "",
+    val name: String? = null,
+    @Json(name = "wa_number") val waNumber: String? = null,
+    val email: String? = null,
+    @Json(name = "business_type") val businessType: String? = null,
+    val summary: String? = null,
+    val status: String = "BARU",
+    @Json(name = "created_at") val createdAt: String = ""
+)
+
+data class SuperadminLeadsResponse(
+    val intakes: List<SuperadminLead> = emptyList()
+)
+
+data class UpdateSuperadminLeadRequest(
+    val id: String,
+    val status: String
+)
+
+data class DeleteSuperadminLeadRequest(
+    val id: String
+)

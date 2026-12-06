@@ -40,6 +40,7 @@ class PersistentCookieJar(context: Context) : CookieJar {
         Context.MODE_PRIVATE
     )
     private val keyCookies = "encrypted_cookies_v1"
+    private val keyAuthRoleHint = "auth_role_hint_v1"
     private val keyAlias = "poh_order_admin_cookie_key_v1"
 
     private val moshi = Moshi.Builder()
@@ -99,10 +100,25 @@ class PersistentCookieJar(context: Context) : CookieJar {
         return cache.any { it.name == "poh_admin_session" && it.expiresAt > now && it.value.isNotBlank() }
     }
 
+    /**
+     * Petunjuk routing lokal saja (bukan bukti otorisasi). Server tetap
+     * memvalidasi cookie + role pada setiap request superadmin/admin toko.
+     */
+    @Synchronized
+    fun saveAuthRoleHint(role: String?) {
+        val editor = prefs.edit()
+        if (role.isNullOrBlank()) editor.remove(keyAuthRoleHint)
+        else editor.putString(keyAuthRoleHint, role)
+        editor.apply()
+    }
+
+    @Synchronized
+    fun authRoleHint(): String? = prefs.getString(keyAuthRoleHint, null)
+
     @Synchronized
     fun clearCookies() {
         cache.clear()
-        prefs.edit().remove(keyCookies).apply()
+        prefs.edit().remove(keyCookies).remove(keyAuthRoleHint).apply()
     }
 
     private fun loadFromDisk() {

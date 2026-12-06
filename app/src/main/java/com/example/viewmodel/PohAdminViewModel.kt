@@ -23,6 +23,14 @@ import com.example.data.model.OrderTypesResponse
 import com.example.data.model.PaymentSettings
 import com.example.data.model.Product
 import com.example.data.model.ReportPeriod
+import com.example.data.model.SuperadminInvoice
+import com.example.data.model.SuperadminInvoicesResponse
+import com.example.data.model.SuperadminLead
+import com.example.data.model.SuperadminNotification
+import com.example.data.model.SuperadminStatsResponse
+import com.example.data.model.SuperadminTab
+import com.example.data.model.SuperadminTenant
+import com.example.data.model.SuperadminUser
 import com.example.data.model.TenantProfile
 import com.example.data.network.PohNetworkProvider
 import com.example.data.repository.ApiResult
@@ -45,7 +53,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 enum class AuthStatus {
     CHECKING,
     UNAUTHENTICATED,
-    AUTHENTICATED
+    AUTHENTICATED,
+    SUPERADMIN_AUTHENTICATED
 }
 
 data class PohAdminUiState(
@@ -149,6 +158,17 @@ data class PohAdminUiState(
     val hasMoreBilling: Boolean = false,
     val isLoadingMoreBilling: Boolean = false,
 
+    // Mode superadmin native
+    val superadminTab: SuperadminTab = SuperadminTab.RINGKASAN,
+    val isSuperadminLoading: Boolean = false,
+    val superadminProfile: SuperadminUser = SuperadminUser(),
+    val superadminStats: SuperadminStatsResponse = SuperadminStatsResponse(),
+    val superadminTenants: List<SuperadminTenant> = emptyList(),
+    val superadminInvoices: SuperadminInvoicesResponse = SuperadminInvoicesResponse(),
+    val superadminNotifications: List<SuperadminNotification> = emptyList(),
+    val superadminUnreadNotifications: Int = 0,
+    val superadminLeads: List<SuperadminLead> = emptyList(),
+
     // Connectivity & Feedback
     val isOnline: Boolean = true,
     val snackbarMessage: String? = null,
@@ -185,6 +205,7 @@ class PohAdminViewModel(
         const val MUT_PAYMENT = "payment"
         const val MUT_ORDER_TYPES = "orderTypes"
         const val MUT_BILLING_PROOF = "billingProof"
+        const val MUT_SUPERADMIN = "superadmin"
     }
 
     private val _uiState = MutableStateFlow(PohAdminUiState())
@@ -353,43 +374,107 @@ class PohAdminViewModel(
                 _uiState.update { it.copy(authStatus = AuthStatus.UNAUTHENTICATED) }
                 return@launch
             }
-            val res = withTimeoutOrNull(8_000L) {
-                repository.getPengaturan()
-            } ?: ApiResult.Error("Koneksi lambat, tarik ke bawah untuk muat ulang.")
-            when (res) {
-                is ApiResult.Success -> {
-                    _uiState.update {
-                        it.copy(
-                            authStatus = AuthStatus.AUTHENTICATED,
-                            tenantProfile = res.data
-                        )
+            when (repository.authRoleHint()) {
+                "SUPERADMIN" -> restoreSuperadminSession()
+                "TENANT_ADMIN" -> restoreTenantSession()
+                else -> {
+                    // Sesi lama dari versi sebelum mode superadmin belum punya
+                    // petunjuk role. Profil superadmin membedakan keduanya:
+                    // sukses = superadmin, 403 = admin toko.
+                    val profileRes = withTimeoutOrNull(8_000L) {
+                        repository.getSuperadminProfile()
                     }
-                    PohFcmManager.syncCurrentTokenOncePerSession()
-                    refreshDashboardBundle()
-                }
-                is ApiResult.Error -> {
-                    if (res.code == 401 || res.code == 403) {
-                        repository.clearLocalSession()
-                        _uiState.update { it.copy(authStatus = AuthStatus.UNAUTHENTICATED) }
-                    } else {
-                        // Network hiccup with existing cookie: enter authenticated and show error
-                        _uiState.update {
-                            it.copy(
-                                authStatus = AuthStatus.AUTHENTICATED,
-                                snackbarMessage = res.message,
-                                snackbarNonce = it.snackbarNonce + 1)
+                    when {
+                        profileRes is ApiResult.Success -> {
+                            repository.rememberAuthRole("SUPERADMIN")
+                            enterSuperadmin(profileRes.data.user)
                         }
-                        PohFcmManager.syncCurrentTokenOncePerSession()
+                        profileRes is ApiResult.Error && profileRes.code == 401 -> {
+                            repository.clearLocalSession()
+                            _uiState.update { it.copy(authStatus = AuthStatus.UNAUTHENTICATED) }
+                        }
+                        else -> restoreTenantSession()
                     }
                 }
             }
         }
     }
 
+    private suspend fun restoreTenantSession() {
+        val res = withTimeoutOrNull(8_000L) {
+            repository.getPengaturan()
+        } ?: ApiResult.Error("Koneksi lambat, tarik ke bawah untuk muat ulang.")
+        when (res) {
+            is ApiResult.Success -> {
+                repository.rememberAuthRole("TENANT_ADMIN")
+                _uiState.update {
+                    it.copy(
+                        authStatus = AuthStatus.AUTHENTICATED,
+                        tenantProfile = res.data
+                    )
+                }
+                PohFcmManager.syncCurrentTokenOncePerSession()
+                refreshDashboardBundle()
+            }
+            is ApiResult.Error -> {
+                if (res.code == 401 || res.code == 403) {
+                    repository.clearLocalSession()
+                    _uiState.update { it.copy(authStatus = AuthStatus.UNAUTHENTICATED) }
+                } else {
+                    // Network hiccup with existing cookie: enter authenticated and show error
+                    repository.rememberAuthRole("TENANT_ADMIN")
+                    _uiState.update {
+                        it.copy(
+                            authStatus = AuthStatus.AUTHENTICATED,
+                            snackbarMessage = res.message,
+                            snackbarNonce = it.snackbarNonce + 1)
+                    }
+                    PohFcmManager.syncCurrentTokenOncePerSession()
+                }
+            }
+        }
+    }
+
+    private suspend fun restoreSuperadminSession() {
+        val res = withTimeoutOrNull(8_000L) {
+            repository.getSuperadminProfile()
+        } ?: ApiResult.Error("Koneksi lambat, tarik ke bawah untuk muat ulang.")
+        when (res) {
+            is ApiResult.Success -> enterSuperadmin(res.data.user)
+            is ApiResult.Error -> {
+                if (res.code == 401 || res.code == 403) {
+                    repository.clearLocalSession()
+                    _uiState.update { it.copy(authStatus = AuthStatus.UNAUTHENTICATED) }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            authStatus = AuthStatus.SUPERADMIN_AUTHENTICATED,
+                            snackbarMessage = res.message,
+                            snackbarNonce = it.snackbarNonce + 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun enterSuperadmin(profile: SuperadminUser) {
+        _uiState.update {
+            it.copy(
+                authStatus = AuthStatus.SUPERADMIN_AUTHENTICATED,
+                isLoggingIn = false,
+                loginError = null,
+                superadminProfile = profile,
+                superadminTab = SuperadminTab.RINGKASAN
+            )
+        }
+        loadSuperadminBundle()
+    }
+
     // =========================================================================
     // AUTH: LOGIN / LOGOUT / CHANGE PASSWORD
     // =========================================================================
-    fun login(email: String, password: String) {
+    fun login(email: String, password: String, superadminMode: Boolean = false) {
         val trimmedEmail = email.trim()
         if (trimmedEmail.isBlank() || password.isBlank()) {
             _uiState.update { it.copy(loginError = "Email dan password wajib diisi") }
@@ -400,27 +485,36 @@ class PohAdminViewModel(
             // AN-S6: batasi login 8 dtk seperti checkExistingSession — jangan
             // gantung spinner ~50 dtk di koneksi buruk.
             val res = withTimeoutOrNull(8_000L) {
-                repository.login(trimmedEmail, password)
+                repository.login(trimmedEmail, password, superadminMode)
             } ?: ApiResult.Error("Koneksi lambat, silakan coba lagi.")
             when (res) {
                 is ApiResult.Success -> {
-                    // Fetch tenant profile immediately (login does not return tenant info)
-                    // S10: batasi 8 dtk seperti checkExistingSession — jangan gantung login.
-                    val profileRes = withTimeoutOrNull(8_000L) { repository.getPengaturan() }
-                    val profile = (profileRes as? ApiResult.Success)?.data ?: TenantProfile()
-                    _uiState.update {
-                        it.copy(
-                            authStatus = AuthStatus.AUTHENTICATED,
-                            isLoggingIn = false,
-                            loginError = null,
-                            tenantProfile = profile,
-                            currentTab = BottomTab.RINGKASAN,
-                            currentMoreScreen = MoreScreen.MENU
-                        )
+                    if (superadminMode) {
+                        val profileRes = withTimeoutOrNull(8_000L) {
+                            repository.getSuperadminProfile()
+                        }
+                        val profile = (profileRes as? ApiResult.Success)?.data?.user
+                            ?: SuperadminUser(email = trimmedEmail)
+                        enterSuperadmin(profile)
+                    } else {
+                        // Fetch tenant profile immediately (login does not return tenant info)
+                        // S10: batasi 8 dtk seperti checkExistingSession — jangan gantung login.
+                        val profileRes = withTimeoutOrNull(8_000L) { repository.getPengaturan() }
+                        val profile = (profileRes as? ApiResult.Success)?.data ?: TenantProfile()
+                        _uiState.update {
+                            it.copy(
+                                authStatus = AuthStatus.AUTHENTICATED,
+                                isLoggingIn = false,
+                                loginError = null,
+                                tenantProfile = profile,
+                                currentTab = BottomTab.RINGKASAN,
+                                currentMoreScreen = MoreScreen.MENU
+                            )
+                        }
+                        PohFcmManager.resetSessionSyncFlag()
+                        PohFcmManager.syncCurrentTokenOncePerSession()
+                        refreshDashboardBundle()
                     }
-                    PohFcmManager.resetSessionSyncFlag()
-                    PohFcmManager.syncCurrentTokenOncePerSession()
-                    refreshDashboardBundle()
                 }
                 is ApiResult.Error -> {
                     _uiState.update {
@@ -442,6 +536,8 @@ class PohAdminViewModel(
             // K3: bersihkan state updater agar overlay update blocking tidak
             // menutupi layar login sesudah logout.
             AppUpdaterManager.dismissUpdate()
+            val wasSuperadmin =
+                _uiState.value.authStatus == AuthStatus.SUPERADMIN_AUTHENTICATED
             repository.logout()
             lastKnownTodayCount = null
             lastKnownPendingVerif = null
@@ -449,7 +545,11 @@ class PohAdminViewModel(
             _uiState.value = PohAdminUiState(
                 authStatus = AuthStatus.UNAUTHENTICATED,
                 isOnline = online,
-                snackbarMessage = "Anda telah keluar dari akun admin",
+                snackbarMessage = if (wasSuperadmin) {
+                    "Anda telah keluar dari akun superadmin"
+                } else {
+                    "Anda telah keluar dari akun admin"
+                },
                 snackbarNonce = _uiState.value.snackbarNonce + 1)
         }
     }
@@ -492,6 +592,212 @@ class PohAdminViewModel(
     /** Bersihkan error ganti password (dipanggil saat dialog dibuka/ditutup). */
     fun clearPasswordChangeError() {
         _uiState.update { it.copy(passwordChangeError = null) }
+    }
+
+    // =========================================================================
+    // SUPERADMIN NATIVE
+    // =========================================================================
+    fun selectSuperadminTab(tab: SuperadminTab) {
+        _uiState.update { it.copy(superadminTab = tab) }
+    }
+
+    fun loadSuperadminBundle(period: String? = null) {
+        if (_uiState.value.authStatus != AuthStatus.SUPERADMIN_AUTHENTICATED) return
+        if (!tryClaimLoading(
+                { it.isSuperadminLoading },
+                { copy(isSuperadminLoading = true) }
+            )
+        ) return
+        val invoicePeriod = period ?: _uiState.value.superadminInvoices.period
+            .takeIf { it.isNotBlank() }
+        viewModelScope.launch {
+            try {
+                val profileDef = async { repository.getSuperadminProfile() }
+                val statsDef = async { repository.getSuperadminStats() }
+                val tenantsDef = async { repository.getSuperadminTenants() }
+                val invoicesDef = async { repository.getSuperadminInvoices(invoicePeriod) }
+                val notificationsDef = async { repository.getSuperadminNotifications() }
+                val leadsDef = async { repository.getSuperadminLeads() }
+
+                val profileRes = profileDef.await()
+                val statsRes = statsDef.await()
+                val tenantsRes = tenantsDef.await()
+                val invoicesRes = invoicesDef.await()
+                val notificationsRes = notificationsDef.await()
+                val leadsRes = leadsDef.await()
+
+                val errors = listOf(
+                    profileRes, statsRes, tenantsRes,
+                    invoicesRes, notificationsRes, leadsRes
+                ).filterIsInstance<ApiResult.Error>()
+                    .map { it.message }
+                    .distinct()
+
+                _uiState.update { s ->
+                    var next = s.copy(isSuperadminLoading = false)
+                    if (profileRes is ApiResult.Success) {
+                        next = next.copy(superadminProfile = profileRes.data.user)
+                    }
+                    if (statsRes is ApiResult.Success) {
+                        next = next.copy(superadminStats = statsRes.data)
+                    }
+                    if (tenantsRes is ApiResult.Success) {
+                        next = next.copy(superadminTenants = tenantsRes.data.tenants)
+                    }
+                    if (invoicesRes is ApiResult.Success) {
+                        next = next.copy(superadminInvoices = invoicesRes.data)
+                    }
+                    if (notificationsRes is ApiResult.Success) {
+                        next = next.copy(
+                            superadminNotifications = notificationsRes.data.notifications,
+                            superadminUnreadNotifications = notificationsRes.data.unread
+                        )
+                    }
+                    if (leadsRes is ApiResult.Success) {
+                        next = next.copy(superadminLeads = leadsRes.data.intakes)
+                    }
+                    if (errors.isNotEmpty()) {
+                        next = next.copy(
+                            snackbarMessage = errors.first(),
+                            snackbarNonce = next.snackbarNonce + 1
+                        )
+                    }
+                    next
+                }
+            } finally {
+                _uiState.update { it.copy(isSuperadminLoading = false) }
+            }
+        }
+    }
+
+    private fun runSuperadminMutation(
+        successMessage: String,
+        block: suspend () -> ApiResult<*>
+    ) {
+        if (_uiState.value.authStatus != AuthStatus.SUPERADMIN_AUTHENTICATED) return
+        if (_uiState.value.isMutatingAction(MUT_SUPERADMIN)) return
+        beginMutation(MUT_SUPERADMIN)
+        viewModelScope.launch {
+            try {
+                when (val res = block()) {
+                    is ApiResult.Success -> {
+                        showMessage(successMessage)
+                        loadSuperadminBundle()
+                    }
+                    is ApiResult.Error -> showMessage(res.message)
+                }
+            } finally {
+                endMutation(MUT_SUPERADMIN)
+            }
+        }
+    }
+
+    fun updateSuperadminTenant(
+        tenant: SuperadminTenant,
+        status: String? = null,
+        packageName: String? = null,
+        action: String? = null
+    ) {
+        val message = when {
+            action == "extend-trial" -> "Trial ${tenant.name} diperpanjang 7 hari"
+            status != null -> "Status ${tenant.name} diubah menjadi $status"
+            packageName != null -> "Paket ${tenant.name} diubah menjadi $packageName"
+            else -> "Data ${tenant.name} diperbarui"
+        }
+        runSuperadminMutation(message) {
+            repository.updateSuperadminTenant(
+                tenantId = tenant.id,
+                status = status,
+                packageName = packageName,
+                action = action
+            )
+        }
+    }
+
+    fun updateSuperadminInvoice(invoice: SuperadminInvoice, status: String) {
+        val message = when (status) {
+            "LUNAS" -> "Tagihan ${invoice.tenantName} ditandai lunas"
+            "BELUM_LUNAS" -> "Bukti tagihan ${invoice.tenantName} ditolak"
+            else -> "Status tagihan ${invoice.tenantName} diperbarui"
+        }
+        runSuperadminMutation(message) {
+            repository.updateSuperadminInvoice(invoice.id, status)
+        }
+    }
+
+    fun recheckSuperadminInvoice(invoice: SuperadminInvoice) {
+        runSuperadminMutation("Cek AI tagihan ${invoice.tenantName} selesai") {
+            repository.recheckSuperadminInvoice(invoice.id)
+        }
+    }
+
+    fun markSuperadminNotificationRead(id: String? = null) {
+        runSuperadminMutation(
+            if (id == null) "Semua notifikasi ditandai dibaca"
+            else "Notifikasi ditandai dibaca"
+        ) {
+            repository.markSuperadminNotificationsRead(id)
+        }
+    }
+
+    fun updateSuperadminLead(lead: SuperadminLead, status: String) {
+        runSuperadminMutation("Status lead diperbarui menjadi $status") {
+            repository.updateSuperadminLead(lead.id, status)
+        }
+    }
+
+    fun deleteSuperadminLead(lead: SuperadminLead) {
+        runSuperadminMutation("Lead dihapus") {
+            repository.deleteSuperadminLead(lead.id)
+        }
+    }
+
+    fun updateSuperadminProfile(name: String, email: String) {
+        if (name.isBlank() || email.isBlank()) {
+            showMessage("Nama dan email wajib diisi")
+            return
+        }
+        runSuperadminMutation("Profil superadmin diperbarui") {
+            repository.updateSuperadminProfile(name, email)
+        }
+    }
+
+    fun changeSuperadminPassword(
+        currentPassword: String,
+        newPassword: String,
+        onSuccess: () -> Unit
+    ) {
+        if (currentPassword.isBlank()) {
+            _uiState.update { it.copy(passwordChangeError = "Password saat ini wajib diisi") }
+            return
+        }
+        if (newPassword.length < 8) {
+            _uiState.update { it.copy(passwordChangeError = "Password baru minimal 8 karakter") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isChangingPassword = true, passwordChangeError = null) }
+            when (val res = repository.changeSuperadminPassword(currentPassword, newPassword)) {
+                is ApiResult.Success -> {
+                    onSuccess()
+                    delay(350)
+                    _uiState.value = PohAdminUiState(
+                        authStatus = AuthStatus.UNAUTHENTICATED,
+                        loginError = null,
+                        snackbarMessage = "Password superadmin berhasil diubah. Silakan login kembali.",
+                        snackbarNonce = _uiState.value.snackbarNonce + 1
+                    )
+                }
+                is ApiResult.Error -> {
+                    _uiState.update {
+                        it.copy(
+                            isChangingPassword = false,
+                            passwordChangeError = res.message
+                        )
+                    }
+                }
+            }
+        }
     }
 
     // =========================================================================

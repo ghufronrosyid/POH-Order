@@ -9,6 +9,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +40,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -82,7 +85,7 @@ import kotlinx.coroutines.launch
 fun LoginScreen(
     isLoading: Boolean,
     errorMessage: String?,
-    onLogin: (String, String) -> Unit,
+    onLogin: (String, String, Boolean) -> Unit,
     onShowIntro: (() -> Unit)? = null,
     entranceKey: Int = 0,
     fromOnboardingStep3: Boolean = false
@@ -90,6 +93,10 @@ fun LoginScreen(
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
+    var superadminMode by remember { mutableStateOf(false) }
+    var hiddenDotTapCount by remember { mutableIntStateOf(0) }
+    var hiddenDotFirstTapAt by remember { mutableLongStateOf(0L) }
+    val hiddenDotInteractionSource = remember { MutableInteractionSource() }
 
     val choreography = rememberLoginChoreography(
         entranceKey = entranceKey,
@@ -149,7 +156,7 @@ fun LoginScreen(
                                 startScale = 0.96f
                             )
                     ) {
-                        if (fromOnboardingStep3) {
+                        if (superadminMode || fromOnboardingStep3) {
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
                                 color = PohGlassFillLight,
@@ -164,13 +171,13 @@ fun LoginScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Icon(
-                                        imageVector = PohIcons.Sparkles,
+                                        imageVector = if (superadminMode) PohIcons.ShieldCheck else PohIcons.Sparkles,
                                         contentDescription = null,
                                         tint = PohMint,
                                         modifier = Modifier.size(13.dp)
                                     )
                                     Text(
-                                        text = "POH Agent Siap Aktif",
+                                        text = if (superadminMode) "MODE SUPERADMIN" else "POH Agent Siap Aktif",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = PohMint,
                                         fontWeight = FontWeight.SemiBold
@@ -180,13 +187,17 @@ fun LoginScreen(
                         }
 
                         Text(
-                            text = "POH Order Admin",
+                            text = if (superadminMode) "POH Superadmin" else "POH Order Admin",
                             style = MaterialTheme.typography.headlineMedium,
                             color = PohTextPrimary
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Masuk menggunakan akun admin toko Anda",
+                            text = if (superadminMode) {
+                                "Masuk menggunakan akun superadmin POH Agent"
+                            } else {
+                                "Masuk menggunakan akun admin toko Anda"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = PohTextSecondary
                         )
@@ -234,8 +245,8 @@ fun LoginScreen(
                         GlassTextField(
                             value = email,
                             onValueChange = { email = it },
-                            label = "Email Admin Toko",
-                            placeholder = "admin@toko.id",
+                            label = if (superadminMode) "Email Superadmin" else "Email Admin Toko",
+                            placeholder = if (superadminMode) "superadmin@poh.id" else "admin@toko.id",
                             leadingIcon = PohIcons.Mail,
                             keyboardOptions = KeyboardOptions(
                                 keyboardType = KeyboardType.Email,
@@ -298,7 +309,7 @@ fun LoginScreen(
                             ),
                             keyboardActions = KeyboardActions(
                                 onDone = {
-                                    if (!isLoading) onLogin(email, password)
+                                    if (!isLoading) onLogin(email, password, superadminMode)
                                 }
                             ),
                             shape = RoundedCornerShape(16.dp),
@@ -347,12 +358,12 @@ fun LoginScreen(
                             }
                         } else {
                             GlassPrimaryButton(
-                                text = "Masuk ke Admin Toko",
-                                icon = PohIcons.Store,
+                                text = if (superadminMode) "Masuk ke Superadmin" else "Masuk ke Admin Toko",
+                                icon = if (superadminMode) PohIcons.ShieldCheck else PohIcons.Store,
                                 enabled = email.isNotBlank() && password.isNotBlank(),
                                 modifier = Modifier.fillMaxWidth(),
                                 tag = "login_submit_button",
-                                onClick = { onLogin(email, password) }
+                                onClick = { onLogin(email, password, superadminMode) }
                             )
                         }
                     }
@@ -370,7 +381,11 @@ fun LoginScreen(
                             )
                     ) {
                         Text(
-                            text = "Sesi admin disimpan aman dengan cookie terenkripsi (7 hari).",
+                            text = if (superadminMode) {
+                                "Akses superadmin tetap diverifikasi server."
+                            } else {
+                                "Sesi admin disimpan aman dengan cookie terenkripsi (7 hari)."
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = PohTextMuted
                         )
@@ -401,6 +416,47 @@ fun LoginScreen(
                     }
                 }
             }
+        }
+
+        // Titik akses tersembunyi: ketuk 5 kali dalam 3 detik untuk
+        // berpindah mode login. Ini hanya pintu UI; otorisasi tetap
+        // sepenuhnya diverifikasi server berdasarkan role akun.
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 4.dp, bottom = 4.dp)
+                .size(48.dp)
+                .clickable(
+                    interactionSource = hiddenDotInteractionSource,
+                    indication = null
+                ) {
+                    val now = System.currentTimeMillis()
+                    if (hiddenDotTapCount == 0 || now - hiddenDotFirstTapAt > 3_000L) {
+                        hiddenDotFirstTapAt = now
+                        hiddenDotTapCount = 1
+                    } else {
+                        hiddenDotTapCount += 1
+                    }
+                    if (hiddenDotTapCount >= 5) {
+                        superadminMode = !superadminMode
+                        password = ""
+                        passwordVisible = false
+                        hiddenDotTapCount = 0
+                        hiddenDotFirstTapAt = 0L
+                    }
+                }
+                .testTag("hidden_superadmin_dot"),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (superadminMode) PohMint.copy(alpha = 0.92f)
+                        else PohTextMuted.copy(alpha = 0.28f)
+                    )
+            )
         }
 
         ThemeModeToggleButton(

@@ -103,6 +103,7 @@ import com.example.ui.screens.ProdukScreen
 import com.example.ui.screens.ProfilTokoScreen
 import com.example.ui.screens.RingkasanScreen
 import com.example.ui.screens.SplashOnboardingScreen
+import com.example.ui.screens.SuperadminScreen
 import com.example.ui.screens.TagihanScreen
 import com.example.ui.screens.TipePesananScreen
 import com.example.ui.screens.VerifikasiScreen
@@ -232,6 +233,12 @@ fun PohOrderAdminApp(
                 fcmNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
             AppUpdaterManager.checkAutomaticallyOncePerColdStart(context)
+        } else if (
+            state.authStatus == AuthStatus.SUPERADMIN_AUTHENTICATED && !showSplash
+        ) {
+            // Superadmin tidak memakai token FCM admin toko, tetapi tetap
+            // menerima pemeriksaan update aplikasi.
+            AppUpdaterManager.checkAutomaticallyOncePerColdStart(context)
         }
     }
 
@@ -360,6 +367,24 @@ fun PohOrderAdminApp(
                     )
                 }
 
+                AuthStatus.SUPERADMIN_AUTHENTICATED -> {
+                    SuperadminScreen(
+                        state = state,
+                        onSelectTab = viewModel::selectSuperadminTab,
+                        onRefresh = viewModel::loadSuperadminBundle,
+                        onUpdateTenant = viewModel::updateSuperadminTenant,
+                        onUpdateInvoice = viewModel::updateSuperadminInvoice,
+                        onRecheckInvoice = viewModel::recheckSuperadminInvoice,
+                        onMarkNotificationRead = viewModel::markSuperadminNotificationRead,
+                        onUpdateLead = viewModel::updateSuperadminLead,
+                        onDeleteLead = viewModel::deleteSuperadminLead,
+                        onUpdateProfile = viewModel::updateSuperadminProfile,
+                        onChangePassword = viewModel::changeSuperadminPassword,
+                        onClearPasswordError = viewModel::clearPasswordChangeError,
+                        onLogout = { viewModel.logout(context) }
+                    )
+                }
+
                 AuthStatus.AUTHENTICATED -> {
                     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                         val isExpanded = maxWidth >= 720.dp
@@ -472,7 +497,11 @@ fun PohOrderAdminApp(
             // K3: hanya tampil saat sudah login — bila overlay tampil saat belum
             // login (mis. sesudah logout), ia menutupi LoginScreen dan pengguna
             // tidak bisa login kembali tanpa menyelesaikan update.
-            if (updateState.isBlockingFullscreenVisible && state.authStatus == AuthStatus.AUTHENTICATED) {
+            if (
+                updateState.isBlockingFullscreenVisible &&
+                (state.authStatus == AuthStatus.AUTHENTICATED ||
+                    state.authStatus == AuthStatus.SUPERADMIN_AUTHENTICATED)
+            ) {
                 AppUpdateScreen(
                     updateState = updateState,
                     modifier = Modifier.fillMaxSize()

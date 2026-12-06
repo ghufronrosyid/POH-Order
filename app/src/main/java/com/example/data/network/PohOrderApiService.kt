@@ -33,8 +33,23 @@ import com.example.data.model.OkResponse
 import com.example.data.model.OrderTypesResponse
 import com.example.data.model.OrdersListResponse
 import com.example.data.model.PaymentSettings
+import com.example.data.model.DeleteSuperadminLeadRequest
+import com.example.data.model.MarkSuperadminNotificationReadRequest
 import com.example.data.model.ProductsListResponse
+import com.example.data.model.RecheckSuperadminInvoiceResponse
+import com.example.data.model.SuperadminInvoicesResponse
+import com.example.data.model.SuperadminLeadsResponse
+import com.example.data.model.SuperadminNotificationsResponse
+import com.example.data.model.SuperadminProfileResponse
+import com.example.data.model.SuperadminStatsResponse
+import com.example.data.model.SuperadminTenantsResponse
 import com.example.data.model.TenantProfile
+import com.example.data.model.UpdateSuperadminInvoiceRequest
+import com.example.data.model.UpdateSuperadminInvoiceResponse
+import com.example.data.model.UpdateSuperadminLeadRequest
+import com.example.data.model.UpdateSuperadminProfileRequest
+import com.example.data.model.UpdateSuperadminTenantRequest
+import com.example.data.model.UpdateSuperadminTenantResponse
 import com.example.data.model.UpdateOrderStatusRequest
 import com.example.data.model.UpdateOrderTypesRequest
 import com.example.data.model.UpdateOrderTypesResponse
@@ -236,6 +251,74 @@ interface PohOrderApiService {
 
     @PATCH("admin/notifications")
     suspend fun markNotificationsRead(@Body body: MarkNotificationsReadRequest): Response<OkResponse>
+
+    // --- Superadmin native ---
+    @GET("superadmin/profile")
+    suspend fun getSuperadminProfile(): Response<SuperadminProfileResponse>
+
+    @PATCH("superadmin/profile")
+    suspend fun updateSuperadminProfile(
+        @Body body: UpdateSuperadminProfileRequest
+    ): Response<SuperadminProfileResponse>
+
+    @PATCH("superadmin/password")
+    suspend fun changeSuperadminPassword(
+        @Body body: ChangePasswordRequest
+    ): Response<OkResponse>
+
+    @GET("superadmin/stats")
+    suspend fun getSuperadminStats(): Response<SuperadminStatsResponse>
+
+    @GET("superadmin/tenants")
+    suspend fun getSuperadminTenants(
+        @Query("page") page: Int = 1,
+        @Query("limit") limit: Int = 100
+    ): Response<SuperadminTenantsResponse>
+
+    @PATCH("superadmin/tenants/{id}")
+    suspend fun updateSuperadminTenant(
+        @Path("id") tenantId: String,
+        @Body body: UpdateSuperadminTenantRequest
+    ): Response<UpdateSuperadminTenantResponse>
+
+    @GET("superadmin/invoices")
+    suspend fun getSuperadminInvoices(
+        @Query("period") period: String? = null,
+        @Query("page") page: Int = 1,
+        @Query("limit") limit: Int = 100
+    ): Response<SuperadminInvoicesResponse>
+
+    @PATCH("superadmin/invoices/{id}")
+    suspend fun updateSuperadminInvoice(
+        @Path("id") invoiceId: String,
+        @Body body: UpdateSuperadminInvoiceRequest
+    ): Response<UpdateSuperadminInvoiceResponse>
+
+    @POST("superadmin/invoices/{id}/recheck")
+    suspend fun recheckSuperadminInvoice(
+        @Path("id") invoiceId: String
+    ): Response<RecheckSuperadminInvoiceResponse>
+
+    @GET("superadmin/notifications")
+    suspend fun getSuperadminNotifications(): Response<SuperadminNotificationsResponse>
+
+    @PATCH("superadmin/notifications")
+    suspend fun markSuperadminNotificationsRead(
+        @Body body: MarkSuperadminNotificationReadRequest
+    ): Response<OkResponse>
+
+    @GET("superadmin/intakes")
+    suspend fun getSuperadminLeads(): Response<SuperadminLeadsResponse>
+
+    @PATCH("superadmin/intakes")
+    suspend fun updateSuperadminLead(
+        @Body body: UpdateSuperadminLeadRequest
+    ): Response<OkResponse>
+
+    @HTTP(method = "DELETE", path = "superadmin/intakes", hasBody = true)
+    suspend fun deleteSuperadminLead(
+        @Body body: DeleteSuperadminLeadRequest
+    ): Response<OkResponse>
 
     // --- FCM Push Token ---
     @POST("admin/fcm-token")

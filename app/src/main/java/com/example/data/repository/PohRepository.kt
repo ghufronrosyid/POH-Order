@@ -6,6 +6,7 @@ import com.example.data.model.ApiErrorResponse
 import com.example.data.model.BillingResponse
 import com.example.data.model.CategoryNameRequest
 import com.example.data.model.ChangePasswordRequest
+import com.example.data.model.DeleteSuperadminLeadRequest
 import com.example.data.model.ChatMessagesResponse
 import com.example.data.model.ChatSessionsResponse
 import com.example.data.model.CreateFaqRequest
@@ -18,14 +19,28 @@ import com.example.data.model.LaporanResponse
 import com.example.data.model.LoginRequest
 import com.example.data.model.LoginResponse
 import com.example.data.model.MarkNotificationsReadRequest
+import com.example.data.model.MarkSuperadminNotificationReadRequest
 import com.example.data.model.NotificationsResponse
 import com.example.data.model.OkResponse
 import com.example.data.model.OrderTypesResponse
 import com.example.data.model.OrdersListResponse
 import com.example.data.model.PaymentSettings
 import com.example.data.model.ProductsListResponse
+import com.example.data.model.RecheckSuperadminInvoiceResponse
+import com.example.data.model.SuperadminInvoicesResponse
+import com.example.data.model.SuperadminLeadsResponse
+import com.example.data.model.SuperadminNotificationsResponse
+import com.example.data.model.SuperadminProfileResponse
+import com.example.data.model.SuperadminStatsResponse
+import com.example.data.model.SuperadminTenantsResponse
 import com.example.data.model.TenantProfile
 import com.example.data.model.UpdateOrderStatusRequest
+import com.example.data.model.UpdateSuperadminInvoiceRequest
+import com.example.data.model.UpdateSuperadminInvoiceResponse
+import com.example.data.model.UpdateSuperadminLeadRequest
+import com.example.data.model.UpdateSuperadminProfileRequest
+import com.example.data.model.UpdateSuperadminTenantRequest
+import com.example.data.model.UpdateSuperadminTenantResponse
 import com.example.data.model.UpdateOrderTypesRequest
 import com.example.data.model.UpdateOrderTypesResponse
 import com.example.data.network.PohNetworkProvider
@@ -104,33 +119,53 @@ class PohOrderRepository(
 
     fun hasActiveSession(): Boolean = PohNetworkProvider.cookieJar.hasValidSessionCookie()
 
+    fun authRoleHint(): String? = PohNetworkProvider.cookieJar.authRoleHint()
+
+    fun rememberAuthRole(role: String) {
+        PohNetworkProvider.cookieJar.saveAuthRoleHint(role)
+    }
+
     fun clearLocalSession() {
         PohFcmManager.resetSessionSyncFlag()
         PohNetworkProvider.cookieJar.clearCookies()
     }
 
     // --- Auth ---
-    suspend fun login(email: String, password: String): ApiResult<LoginResponse> {
+    suspend fun login(
+        email: String,
+        password: String,
+        superadminMode: Boolean = false
+    ): ApiResult<LoginResponse> {
         val result = safeCall { api.login(LoginRequest(email.trim(), password)) }
         if (result is ApiResult.Success) {
             val role = result.data.role
-            if (role == "SUPERADMIN") {
-                // Reject superadmin and immediately clear session cookie
+            val expectedRole = if (superadminMode) "SUPERADMIN" else "TENANT_ADMIN"
+            if (role != expectedRole) {
+                // Mode login harus cocok dengan role dari server. Sesi yang
+                // terlanjur dibuat langsung dicabut agar tidak nyangkut di
+                // dashboard yang salah.
                 runCatching { api.logout() }
                 clearLocalSession()
-                return ApiResult.Error("Akun ini superadmin, gunakan akun admin toko", 403)
+                return ApiResult.Error(
+                    if (superadminMode) {
+                        "Akun ini bukan superadmin"
+                    } else if (role == "SUPERADMIN") {
+                        "Akun ini superadmin, gunakan mode superadmin"
+                    } else {
+                        "Role akun tidak diizinkan untuk aplikasi admin toko"
+                    },
+                    403
+                )
             }
-            if (role != "TENANT_ADMIN") {
-                runCatching { api.logout() }
-                clearLocalSession()
-                return ApiResult.Error("Role akun tidak diizinkan untuk aplikasi admin toko", 403)
-            }
+            rememberAuthRole(expectedRole)
         }
         return result
     }
 
     suspend fun logout(): ApiResult<OkResponse> {
-        PohFcmManager.unregisterTokenBeforeLogout()
+        if (authRoleHint() != "SUPERADMIN") {
+            PohFcmManager.unregisterTokenBeforeLogout()
+        }
         val res = safeCall { api.logout() }
         clearLocalSession()
         return res
@@ -143,6 +178,91 @@ class PohOrderRepository(
         }
         return res
     }
+
+    // --- Superadmin native ---
+    suspend fun getSuperadminProfile(): ApiResult<SuperadminProfileResponse> =
+        safeCall { api.getSuperadminProfile() }
+
+    suspend fun updateSuperadminProfile(
+        name: String,
+        email: String
+    ): ApiResult<SuperadminProfileResponse> = safeCall {
+        api.updateSuperadminProfile(UpdateSuperadminProfileRequest(name.trim(), email.trim()))
+    }
+
+    suspend fun changeSuperadminPassword(
+        currentPassword: String,
+        newPassword: String
+    ): ApiResult<OkResponse> {
+        val res = safeCall {
+            api.changeSuperadminPassword(ChangePasswordRequest(currentPassword, newPassword))
+        }
+        if (res is ApiResult.Success) {
+            clearLocalSession()
+        }
+        return res
+    }
+
+    suspend fun getSuperadminStats(): ApiResult<SuperadminStatsResponse> =
+        safeCall { api.getSuperadminStats() }
+
+    suspend fun getSuperadminTenants(): ApiResult<SuperadminTenantsResponse> =
+        safeCall { api.getSuperadminTenants(page = 1, limit = 100) }
+
+    suspend fun updateSuperadminTenant(
+        tenantId: String,
+        status: String? = null,
+        packageName: String? = null,
+        action: String? = null
+    ): ApiResult<UpdateSuperadminTenantResponse> = safeCall {
+        api.updateSuperadminTenant(
+            tenantId,
+            UpdateSuperadminTenantRequest(
+                status = status,
+                packageName = packageName,
+                action = action
+            )
+        )
+    }
+
+    suspend fun getSuperadminInvoices(
+        period: String? = null
+    ): ApiResult<SuperadminInvoicesResponse> =
+        safeCall { api.getSuperadminInvoices(period = period, page = 1, limit = 100) }
+
+    suspend fun updateSuperadminInvoice(
+        invoiceId: String,
+        status: String
+    ): ApiResult<UpdateSuperadminInvoiceResponse> = safeCall {
+        api.updateSuperadminInvoice(invoiceId, UpdateSuperadminInvoiceRequest(status))
+    }
+
+    suspend fun recheckSuperadminInvoice(
+        invoiceId: String
+    ): ApiResult<RecheckSuperadminInvoiceResponse> =
+        safeCall { api.recheckSuperadminInvoice(invoiceId) }
+
+    suspend fun getSuperadminNotifications(): ApiResult<SuperadminNotificationsResponse> =
+        safeCall { api.getSuperadminNotifications() }
+
+    suspend fun markSuperadminNotificationsRead(
+        id: String? = null
+    ): ApiResult<OkResponse> = safeCall {
+        api.markSuperadminNotificationsRead(MarkSuperadminNotificationReadRequest(id))
+    }
+
+    suspend fun getSuperadminLeads(): ApiResult<SuperadminLeadsResponse> =
+        safeCall { api.getSuperadminLeads() }
+
+    suspend fun updateSuperadminLead(
+        id: String,
+        status: String
+    ): ApiResult<OkResponse> = safeCall {
+        api.updateSuperadminLead(UpdateSuperadminLeadRequest(id, status))
+    }
+
+    suspend fun deleteSuperadminLead(id: String): ApiResult<OkResponse> =
+        safeCall { api.deleteSuperadminLead(DeleteSuperadminLeadRequest(id)) }
 
     // --- Ringkasan ---
     suspend fun getStats(days: Int = 7): ApiResult<DashboardStatsResponse> =
