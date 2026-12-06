@@ -52,8 +52,10 @@ jobs:
     # Pagar rilis: install APK di emulator + buka app. Bila install gagal
     # atau app langsung crash, job ini gagal dan rilis tertahan.
     # Jalan di tiap push agar kerusakannya ketahuan sebelum rilis.
+    # Runner macOS: runner Linux GitHub tidak punya akselerasi hardware
+    # (KVM) untuk emulator — emulator menolak boot tanpa akselerator.
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 
