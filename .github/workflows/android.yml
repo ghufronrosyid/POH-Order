@@ -38,6 +38,17 @@ jobs:
       - name: Unit tests
         run: gradle testDebugUnitTest
 
+      # Upload the tested APK so the release job reuses it instead of
+      # rebuilding (AN-R1): the release APK is byte-identical to the one
+      # that passed the unit tests. Only needed on tags.
+      - name: Upload debug APK artifact
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: poh-order-admin-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
   release:
     # Hanya rilis bila job build (termasuk unit test) sukses — tanpa ini,
     # APK bisa terbit walau unit test gagal, karena kedua job jalan paralel.
@@ -48,40 +59,20 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Restore google-services.json
-        env:
-          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
-        run: printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
 
-      - uses: actions/setup-java@v4
+      # Reuse the APK built + tested by the build job (AN-R1) — no rebuild,
+      # so the release APK is byte-identical to the tested one.
+      - name: Download debug APK artifact
+        uses: actions/download-artifact@v4
         with:
-          distribution: temurin
-          java-version: 17
+          name: poh-order-admin-apk
+          path: apk-artifact
 
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: 9.3.1
-
-      # debug.keystore is git-ignored; the encrypted keystore is committed as
-      # debug.keystore.enc.b64 (AES-256, unlocked with the passphrase secret),
-      # so every CI build signs with the same key (in-place updates keep working).
-      - name: Restore debug keystore
-        run: |
-          base64 -d debug.keystore.enc.b64 > debug.keystore.enc
-          openssl enc -d -aes-256-cbc -pbkdf2 -in debug.keystore.enc -out debug.keystore -pass pass:"${{ secrets.DEBUG_KEYSTORE_PASSPHRASE }}"
-
-      - name: Verify restored keystore
-        run: openssl pkcs12 -in debug.keystore -nokeys -passin pass:android 2>/dev/null | openssl x509 -noout -fingerprint -sha256
-      - name: Signing report
-        run: gradle :app:signingReport
-      - name: Build debug APK
-        run: gradle assembleDebug --no-build-cache
-
-      - name: Verify built APK
-        run: sha256sum app/build/outputs/apk/debug/app-debug.apk
+      - name: Verify downloaded APK
+        run: sha256sum apk-artifact/app-debug.apk
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk poh-order-admin-${{ github.ref_name }}.apk
+        run: cp apk-artifact/app-debug.apk poh-order-admin-${{ github.ref_name }}.apk
 
       # Hanya lampirkan APK — judul & deskripsi rilis TIDAK diisi di sini,
       # supaya tidak menimpa judul/deskripsi yang sudah dibuat manual
