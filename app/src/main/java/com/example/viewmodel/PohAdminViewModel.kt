@@ -133,7 +133,7 @@ data class PohAdminUiState(
 
     // Connectivity & Feedback
     val isOnline: Boolean = true,
-    val snackbarMessage: String? = null
+    val snackbarMessage: String? = null,
     // S7: nomor urut pesan snackbar — LaunchedEffect keyed by ini (bukan
     // teks pesan) agar pesan yang sama berturut-turut tetap tampil.
     val snackbarNonce: Long = 0
