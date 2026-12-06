@@ -38,21 +38,48 @@ jobs:
       - name: Unit tests
         run: gradle testDebugUnitTest
 
-      # Upload the tested APK so the release job reuses it instead of
-      # rebuilding (AN-R1): the release APK is byte-identical to the one
-      # that passed the unit tests. Only needed on tags.
+      # Upload the tested APK so the release + smoke-test jobs reuse it
+      # instead of rebuilding (AN-R1): the release APK is byte-identical
+      # to the one that passed the unit tests.
       - name: Upload debug APK artifact
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: actions/upload-artifact@v4
         with:
           name: poh-order-admin-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
-  release:
-    # Hanya rilis bila job build (termasuk unit test) sukses — tanpa ini,
-    # APK bisa terbit walau unit test gagal, karena kedua job jalan paralel.
+  smoke-test:
+    # Pagar rilis: install APK di emulator + buka app. Bila install gagal
+    # atau app langsung crash, job ini gagal dan rilis tertahan.
+    # Jalan di tiap push agar kerusakannya ketahuan sebelum rilis.
     needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download debug APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: poh-order-admin-apk
+          path: apk-artifact
+
+      - name: Smoke test on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          script: |
+            adb install -r apk-artifact/app-debug.apk || exit 1
+            adb shell am start -W -n site.mazpoh.pohorder/com.example.MainActivity || exit 1
+            sleep 15
+            adb shell pidof site.mazpoh.pohorder || { echo "App not running after launch"; exit 1; }
+            if adb logcat -d | grep -A2 "FATAL EXCEPTION" | grep -q "site.mazpoh.pohorder"; then echo "FATAL crash detected"; exit 1; fi
+            echo "Smoke test passed"
+
+  release:
+    # Hanya rilis bila job build (termasuk unit test) + smoke test sukses.
+    needs: [build, smoke-test]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
