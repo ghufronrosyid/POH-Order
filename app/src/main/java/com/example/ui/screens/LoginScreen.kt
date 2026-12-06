@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.graphics.RenderEffect
+import android.graphics.RuntimeShader
+import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -12,6 +15,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -78,6 +82,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
@@ -115,11 +120,53 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
 
-private val LiquidViolet = Color(0xFF7C5CFF)
-private val LiquidBlue = Color(0xFF3B82F6)
-private val LiquidCyan = Color(0xFF22D3EE)
-private val LiquidTeal = Color(0xFF2DD4BF)
-private val LiquidPink = Color(0xFFF0ABFC)
+private val LiquidViolet = Color(0xFF0A84FF)
+private val LiquidBlue = Color(0xFF409CFF)
+private val LiquidCyan = Color(0xFF64D2FF)
+private val LiquidTeal = Color(0xFF5AC8FA)
+private val LiquidPink = Color(0xFFFF6482)
+
+private const val LiquidLensShaderSource = """
+uniform shader content;
+uniform float2 resolution;
+uniform float2 center;
+uniform float2 radius;
+uniform float strength;
+uniform float chromatic;
+
+half4 main(float2 fragCoord) {
+    float2 uv = (fragCoord - center) / radius;
+    float distance = length(uv);
+    float mask = 1.0 - smoothstep(0.68, 1.0, distance);
+    float bulge = mask * mask * (3.0 - 2.0 * mask);
+    float2 direction = distance > 0.001 ? uv / distance : float2(0.0, 0.0);
+    float2 sampleCoord = fragCoord -
+        direction * bulge * strength * radius.x * (0.18 + 0.82 * distance);
+    sampleCoord = clamp(sampleCoord, float2(0.0, 0.0), resolution);
+
+    float2 redCoord = clamp(
+        sampleCoord + direction * chromatic * bulge,
+        float2(0.0, 0.0),
+        resolution
+    );
+    float2 blueCoord = clamp(
+        sampleCoord - direction * chromatic * bulge,
+        float2(0.0, 0.0),
+        resolution
+    );
+
+    half4 color;
+    color.r = content.eval(redCoord).r;
+    color.g = content.eval(sampleCoord).g;
+    color.b = content.eval(blueCoord).b;
+    color.a = content.eval(sampleCoord).a;
+
+    float rim = smoothstep(0.80, 0.97, distance) *
+        (1.0 - smoothstep(0.97, 1.04, distance));
+    color.rgb += rim * 0.16;
+    return color;
+}
+"""
 
 /**
  * Login screen for POH Order Admin (single account = single store, no store picker).
@@ -145,6 +192,13 @@ fun LoginScreen(
     val hiddenDotInteractionSource = remember { MutableInteractionSource() }
     val liquidWash = remember { Animatable(1f) }
     val hiddenDotPulse = remember { Animatable(1f) }
+    val liquidLensShader = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            RuntimeShader(LiquidLensShaderSource)
+        } else {
+            null
+        }
+    }
 
     val liquidProgress by animateFloatAsState(
         targetValue = if (superadminMode) 1f else 0f,
@@ -192,7 +246,11 @@ fun LoginScreen(
             liquidWash.snapTo(0f)
             liquidWash.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 980, easing = FastOutSlowInEasing)
+                animationSpec = spring(
+                    dampingRatio = 0.68f,
+                    stiffness = 82f,
+                    visibilityThreshold = 0.001f
+                )
             )
         }
     }
@@ -268,6 +326,38 @@ fun LoginScreen(
                             slideDistanceDp = if (fromOnboardingStep3) 34f else 22f,
                             startScale = if (fromOnboardingStep3) 0.94f else 0.97f
                         )
+                        .graphicsLayer {
+                            val shader = liquidLensShader
+                            val washProgress = liquidWash.value
+                            if (shader != null && washProgress < 0.999f) {
+                                val lensCenter = liquidLensCenter(
+                                    progress = washProgress,
+                                    toSuperadmin = superadminMode,
+                                    width = size.width,
+                                    height = size.height
+                                )
+                                val lensRadius = liquidLensRadius(
+                                    progress = washProgress,
+                                    density = density
+                                )
+                                val envelope = liquidLensEnvelope(washProgress)
+                                shader.setFloatUniform(
+                                    "resolution",
+                                    size.width,
+                                    size.height
+                                )
+                                shader.setFloatUniform("center", lensCenter.x, lensCenter.y)
+                                shader.setFloatUniform("radius", lensRadius.x, lensRadius.y)
+                                shader.setFloatUniform("strength", 0.34f * envelope)
+                                shader.setFloatUniform(
+                                    "chromatic",
+                                    7f * density * envelope
+                                )
+                                renderEffect = RenderEffect
+                                    .createRuntimeShaderEffect(shader, "content")
+                                    .asComposeRenderEffect()
+                            }
+                        }
                         .drawBehind {
                             if (liquidProgress > 0.01f) {
                                 drawRoundRect(
@@ -725,6 +815,12 @@ fun LoginScreen(
                     }
                 }
                 }
+
+                LiquidLensOverlay(
+                    progress = liquidWash.value,
+                    toSuperadmin = superadminMode,
+                    modifier = Modifier.matchParentSize()
+                )
             }
         }
 
@@ -854,7 +950,7 @@ private fun LiquidLoginBackdrop(
     Canvas(modifier = Modifier.fillMaxSize()) {
         val width = size.width
         val height = size.height
-        val strength = progress * if (isDark) 0.86f else 1f
+        val strength = progress * if (isDark) 0.38f else 0.52f
         val driftX = (drift - 0.5f) * width * 0.08f
         val driftY = (pulse - 0.5f) * height * 0.035f
 
@@ -999,10 +1095,10 @@ private fun LiquidTransitionWash(
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    lead.copy(alpha = 0.50f * alpha),
-                    middle.copy(alpha = 0.34f * alpha),
-                    tail.copy(alpha = 0.20f * alpha),
-                    LiquidPink.copy(alpha = 0.10f * alpha),
+                    lead.copy(alpha = 0.18f * alpha),
+                    middle.copy(alpha = 0.12f * alpha),
+                    tail.copy(alpha = 0.08f * alpha),
+                    LiquidPink.copy(alpha = 0.035f * alpha),
                     Color.Transparent
                 ),
                 center = center,
@@ -1588,5 +1684,155 @@ private fun LiquidSubmitButton(
                     .offset(x = (3f * progress * drift).dp)
             )
         }
+    }
+}
+
+private fun liquidLensEnvelope(progress: Float): Float {
+    val clamped = progress.coerceIn(0f, 1f)
+    return (4f * clamped * (1f - clamped)).coerceIn(0f, 1f)
+}
+
+private fun liquidLensCenter(
+    progress: Float,
+    toSuperadmin: Boolean,
+    width: Float,
+    height: Float
+): Offset {
+    val t = progress.coerceIn(0f, 1f)
+    val dot = Offset(width * 1.04f, height * 1.02f)
+    val control = Offset(width * 0.78f, height * 0.58f)
+    val logo = Offset(width * 0.50f, height * 0.20f)
+    val start = if (toSuperadmin) dot else logo
+    val end = if (toSuperadmin) logo else dot
+    val inverse = 1f - t
+    return Offset(
+        x = (inverse * inverse * start.x) +
+            (2f * inverse * t * control.x) +
+            (t * t * end.x),
+        y = (inverse * inverse * start.y) +
+            (2f * inverse * t * control.y) +
+            (t * t * end.y)
+    )
+}
+
+private fun liquidLensRadius(
+    progress: Float,
+    density: Float
+): Offset {
+    val envelope = liquidLensEnvelope(progress)
+    return Offset(
+        x = (58f + (142f * envelope)) * density,
+        y = (40f + (58f * envelope)) * density
+    )
+}
+
+@Composable
+private fun LiquidLensOverlay(
+    progress: Float,
+    toSuperadmin: Boolean,
+    modifier: Modifier = Modifier
+) {
+    if (progress <= 0.001f || progress >= 0.999f) return
+
+    Canvas(modifier = modifier) {
+        val center = liquidLensCenter(
+            progress = progress,
+            toSuperadmin = toSuperadmin,
+            width = size.width,
+            height = size.height
+        )
+        val radius = liquidLensRadius(progress = progress, density = density)
+        val envelope = liquidLensEnvelope(progress)
+        val alpha = (0.18f + (0.82f * envelope)).coerceIn(0f, 1f)
+        val topLeft = Offset(center.x - radius.x, center.y - radius.y)
+        val lensSize = Size(radius.x * 2f, radius.y * 2f)
+        val corner = CornerRadius(radius.y, radius.y)
+
+        drawRoundRect(
+            color = Color.Black.copy(alpha = 0.22f * alpha),
+            topLeft = Offset(topLeft.x, topLeft.y + 10.dp.toPx()),
+            size = lensSize,
+            cornerRadius = corner
+        )
+        drawRoundRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.13f * alpha),
+                    LiquidBlue.copy(alpha = 0.05f * alpha),
+                    Color.Black.copy(alpha = 0.10f * alpha)
+                ),
+                startY = topLeft.y,
+                endY = topLeft.y + lensSize.height
+            ),
+            topLeft = topLeft,
+            size = lensSize,
+            cornerRadius = corner
+        )
+
+        drawRoundRect(
+            color = LiquidPink.copy(alpha = 0.54f * alpha),
+            topLeft = Offset(topLeft.x - 2.2.dp.toPx(), topLeft.y),
+            size = lensSize,
+            cornerRadius = corner,
+            style = Stroke(width = 1.5.dp.toPx())
+        )
+        drawRoundRect(
+            color = Color(0xFF30D158).copy(alpha = 0.46f * alpha),
+            topLeft = Offset(topLeft.x + 1.4.dp.toPx(), topLeft.y - 1.2.dp.toPx()),
+            size = lensSize,
+            cornerRadius = corner,
+            style = Stroke(width = 1.3.dp.toPx())
+        )
+        drawRoundRect(
+            color = LiquidCyan.copy(alpha = 0.62f * alpha),
+            topLeft = Offset(topLeft.x + 2.4.dp.toPx(), topLeft.y + 1.2.dp.toPx()),
+            size = lensSize,
+            cornerRadius = corner,
+            style = Stroke(width = 1.5.dp.toPx())
+        )
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.78f * alpha),
+            topLeft = topLeft,
+            size = lensSize,
+            cornerRadius = corner,
+            style = Stroke(width = 1.4.dp.toPx())
+        )
+
+        drawArc(
+            color = Color.White.copy(alpha = 0.88f * alpha),
+            startAngle = 198f,
+            sweepAngle = 104f,
+            useCenter = false,
+            topLeft = Offset(topLeft.x + 5.dp.toPx(), topLeft.y + 4.dp.toPx()),
+            size = Size(lensSize.width - 10.dp.toPx(), lensSize.height - 8.dp.toPx()),
+            style = Stroke(width = 2.2.dp.toPx())
+        )
+        drawArc(
+            color = LiquidCyan.copy(alpha = 0.72f * alpha),
+            startAngle = 24f,
+            sweepAngle = 96f,
+            useCenter = false,
+            topLeft = Offset(topLeft.x + 6.dp.toPx(), topLeft.y + 5.dp.toPx()),
+            size = Size(lensSize.width - 12.dp.toPx(), lensSize.height - 10.dp.toPx()),
+            style = Stroke(width = 1.8.dp.toPx())
+        )
+        drawOval(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.58f * alpha),
+                    Color.Transparent
+                ),
+                center = Offset(
+                    center.x - radius.x * 0.42f,
+                    center.y - radius.y * 0.48f
+                ),
+                radius = radius.x * 0.42f
+            ),
+            topLeft = Offset(
+                center.x - radius.x * 0.78f,
+                center.y - radius.y * 0.78f
+            ),
+            size = Size(radius.x * 0.72f, radius.y * 0.52f)
+        )
     }
 }
