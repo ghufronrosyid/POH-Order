@@ -52,12 +52,11 @@ jobs:
     # Pagar rilis: install APK di emulator + buka app. Bila install gagal
     # atau app langsung crash, job ini gagal dan rilis tertahan.
     # Jalan di tiap push agar kerusakannya ketahuan sebelum rilis.
-    # Runner macOS: runner Linux GitHub tidak punya akselerasi hardware
-    # (KVM) untuk emulator — emulator menolak boot tanpa akselerator.
-    # Arch arm64-v8a: runner macOS adalah Apple Silicon (aarch64), image
-    # x86_64 ditolak QEMU2 ("System image must match the host architecture").
+    # Runner Linux: lebih cepat start-nya. Emulator butuh /dev/kvm —
+    # step Enable KVM di bawah memastikan /dev/kvm ada & bisa diakses,
+    # dan gagal cepat bila runner ini memang tidak mendukung KVM.
     needs: build
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -67,12 +66,23 @@ jobs:
           name: poh-order-admin-apk
           path: apk-artifact
 
+      - name: Enable KVM permissions
+        run: |
+          if [ ! -e /dev/kvm ]; then
+            echo "/dev/kvm tidak tersedia di runner ini"
+            exit 1
+          fi
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -la /dev/kvm
+
       - name: Smoke test on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 30
           target: google_apis
-          arch: arm64-v8a
+          arch: x86_64
           script: |
             adb install -r apk-artifact/app-debug.apk || exit 1
             adb shell am start -W -n site.mazpoh.pohorder/com.example.MainActivity || exit 1
