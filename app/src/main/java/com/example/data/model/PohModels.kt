@@ -171,6 +171,14 @@ enum class ReportPeriod(val apiRange: String, val label: String) {
 // ============================================================================
 // Common API DTOs
 // ============================================================================
+/** Pagination yang dikirim server di billing / laporan / faqs / products / chats:
+ *  `{ "page": 1, "limit": 100, "hasMore": false }`. */
+data class PaginationInfo(
+    val page: Int = 1,
+    val limit: Int = 100,
+    val hasMore: Boolean = false
+)
+
 data class ApiErrorResponse(
     val error: String? = null
 )
@@ -329,13 +337,18 @@ data class Product(
     val updatedAt: String = ""
 )
 
-data class ProductsListResponse(
-    val categories: List<Category> = emptyList(),
-    val products: List<Product> = emptyList()
+/** Pagination khusus GET admin/products — server mengirim dua flag terpisah. */
+data class ProductsPaginationInfo(
+    val page: Int = 1,
+    val limit: Int = 100,
+    val categoriesHasMore: Boolean = false,
+    val productsHasMore: Boolean = false
 )
 
-data class CategoriesListResponse(
-    val categories: List<Category> = emptyList()
+data class ProductsListResponse(
+    val categories: List<Category> = emptyList(),
+    val products: List<Product> = emptyList(),
+    val pagination: ProductsPaginationInfo = ProductsPaginationInfo()
 )
 
 data class CreateProductRequest(
@@ -362,7 +375,8 @@ data class ChatSession(
 )
 
 data class ChatSessionsResponse(
-    val sessions: List<ChatSession> = emptyList()
+    val sessions: List<ChatSession> = emptyList(),
+    val pagination: PaginationInfo = PaginationInfo()
 )
 
 data class ChatMessage(
@@ -386,7 +400,8 @@ data class Faq(
 )
 
 data class FaqsListResponse(
-    val faqs: List<Faq> = emptyList()
+    val faqs: List<Faq> = emptyList(),
+    val pagination: PaginationInfo = PaginationInfo()
 )
 
 data class FaqSingleResponse(
@@ -518,7 +533,8 @@ data class LaporanResponse(
     val perHari: List<ReportPerHariDto> = emptyList(),
     val produkTerlaris: List<ReportProdukTerlarisDto> = emptyList(),
     val perMetode: Map<String, ReportPerMetodeDto> = emptyMap(),
-    val rincian: List<ReportRincianDto> = emptyList()
+    val rincian: List<ReportRincianDto> = emptyList(),
+    val pagination: PaginationInfo = PaginationInfo()
 )
 
 // ============================================================================
@@ -570,9 +586,9 @@ data class Invoice(
 data class BillingResponse(
     val tenant: BillingTenantInfo = BillingTenantInfo(),
     val monthlyFee: Long = 0L,
-    val packageFees: Map<String, Long> = emptyMap(),
     val paymentMethods: List<BillingPaymentMethod> = emptyList(),
-    val invoices: List<Invoice> = emptyList()
+    val invoices: List<Invoice> = emptyList(),
+    val pagination: PaginationInfo = PaginationInfo()
 )
 
 data class BillingNotification(

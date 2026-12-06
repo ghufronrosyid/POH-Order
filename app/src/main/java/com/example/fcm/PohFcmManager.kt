@@ -180,6 +180,13 @@ object PohFcmManager {
                 if (!registered) {
                     Log.d(TAG, "FCM token POST failed; will retry next sync")
                     sessionTokenSynced.set(false)
+                } else if (getSavedToken(ctx) != token) {
+                    // AN-R4: token sudah berubah (refresh) selama POST lama
+                    // berjalan — hasil POST token lama diabaikan; jangan
+                    // anggap sesi ini sudah sync agar sync berikutnya
+                    // mengirim token terbaru.
+                    Log.d(TAG, "FCM token changed during registration; will re-sync new token")
+                    sessionTokenSynced.set(false)
                 }
             } catch (t: Throwable) {
                 Log.w(TAG, "Silent FCM token sync failed", t)
@@ -206,7 +213,9 @@ object PohFcmManager {
                 }
                 // S3: hanya tandai "synced" bila POST benar-benar berhasil —
                 // bila gagal, biarkan flag false agar sync berikutnya mencoba lagi.
-                if (postTokenToBackend(token)) {
+                // AN-R4: dan hanya bila token yang dikirim masih token terbaru
+                // (bila sudah refresh lagi selama POST, hasil POST lama diabaikan).
+                if (postTokenToBackend(token) && getSavedToken(ctx) == token) {
                     sessionTokenSynced.set(true)
                 }
             } catch (t: Throwable) {

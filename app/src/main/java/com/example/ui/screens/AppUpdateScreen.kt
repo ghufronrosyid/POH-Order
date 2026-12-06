@@ -358,6 +358,18 @@ fun AppUpdateScreen(
                                         )
                                     }
                                 )
+                                // AN-S2: jalan keluar sebelum unduhan dimulai —
+                                // pengguna tidak terkunci bila berubah pikiran.
+                                if (updateState.phase == UpdatePhase.AVAILABLE) {
+                                    GlassOutlinedButton(
+                                        text = "Nanti Saja",
+                                        icon = PohIcons.X,
+                                        tint = PohTextSecondary,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        tag = "update_postpone_button",
+                                        onClick = { AppUpdaterManager.dismissUpdate() }
+                                    )
+                                }
                             }
 
                             UpdatePhase.DOWNLOADING -> {
@@ -422,6 +434,17 @@ fun AppUpdateScreen(
                                     text = mbLabel,
                                     style = MonoMetricSmall,
                                     color = PohTextSecondary
+                                )
+                                // AN-S2: batalkan unduhan yang macet — dismissUpdate
+                                // menghentikan polling DAN unduhan DownloadManager,
+                                // lalu menutup overlay.
+                                GlassOutlinedButton(
+                                    text = "Batalkan Unduhan",
+                                    icon = PohIcons.X,
+                                    tint = PohTextSecondary,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    tag = "update_cancel_download_button",
+                                    onClick = { AppUpdaterManager.dismissUpdate() }
                                 )
                             }
 

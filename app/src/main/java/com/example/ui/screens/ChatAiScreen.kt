@@ -116,6 +116,7 @@ fun ChatAiScreen(
     onApproveSuggestion: (FaqSuggestion, String, String) -> Unit,
     onRejectSuggestion: (String) -> Unit,
     onLoadMoreSessions: () -> Unit = {},
+    onLoadMoreFaqs: () -> Unit = {},
     onShowMessage: (String) -> Unit = {}
 ) {
     val activeSession = state.chatSessions.find { it.sessionId == state.selectedChatSessionId }
@@ -235,6 +236,20 @@ fun ChatAiScreen(
                             },
                             onDelete = { onDeleteFaq(faq.id) }
                         )
+                    }
+                    // AN-R2: halaman FAQ berikutnya (hasMore dari server).
+                    if (state.hasMoreFaqs) {
+                        item {
+                            GlassOutlinedButton(
+                                text = if (state.isLoadingMoreFaqs) "Memuat FAQ..." else "Muat FAQ Lainnya",
+                                icon = PohIcons.Refresh,
+                                tint = PohMint,
+                                enabled = !state.isLoadingMoreFaqs,
+                                modifier = Modifier.fillMaxWidth(),
+                                tag = "load_more_faqs_button",
+                                onClick = onLoadMoreFaqs
+                            )
+                        }
                     }
                 }
             }

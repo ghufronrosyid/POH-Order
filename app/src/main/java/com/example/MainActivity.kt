@@ -259,18 +259,33 @@ fun PohOrderAdminApp(
         }
     }
 
-    // S7: keyed by nonce (bukan teks pesan) agar pesan identik yang
-    // datang berturut-turut tetap memicu tampil ulang.
+    // AN-R6: antrean snackbar — dua pesan <350ms berurutan sebelumnya
+    // saling membatalkan (LaunchedEffect keyed by nonce me-restart saat
+    // nonce berubah, efek pertama di-cancel selagi delay(350), sehingga
+    // hanya pesan terakhir yang tampil). Pesan kini masuk antrean tanpa
+    // suspension (tidak bisa dibatalkan di tengah jalan) dan ditampilkan
+    // satu per satu oleh satu loop drainer yang hidup terus.
+    val snackbarQueue = remember { ArrayDeque<String>() }
     LaunchedEffect(state.snackbarNonce) {
         val msg = state.snackbarMessage
         if (msg != null) {
+            snackbarQueue.addLast(msg)
+            viewModel.clearSnackbar()
+        }
+    }
+    LaunchedEffect(snackbarQueue) {
+        while (true) {
+            val msg = snackbarQueue.removeFirstOrNull()
+            if (msg == null) {
+                delay(100)
+                continue
+            }
             // Jeda singkat agar dialog yang sedang ditutup sempat hilang dulu.
             // SnackbarHost ada di konten utama, sedangkan Dialog adalah window
             // terpisah DI ATAS konten — snackbar yang muncul selagi dialog
             // masih menutup akan tertutup dialog dan tidak kelihatan.
             delay(350)
             snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
-            viewModel.clearSnackbar()
         }
     }
 
@@ -537,6 +552,7 @@ private fun MainScreenContent(
                 onApproveSuggestion = viewModel::approveSuggestion,
                 onRejectSuggestion = viewModel::rejectSuggestion,
                 onLoadMoreSessions = viewModel::loadMoreChatSessions,
+                onLoadMoreFaqs = viewModel::loadMoreFaqs,
                 onShowMessage = viewModel::showMessage
             )
 

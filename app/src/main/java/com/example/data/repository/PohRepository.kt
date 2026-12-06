@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.Uri
 import com.example.data.model.ApiErrorResponse
 import com.example.data.model.BillingResponse
-import com.example.data.model.CategoriesListResponse
 import com.example.data.model.CategoryNameRequest
 import com.example.data.model.ChangePasswordRequest
 import com.example.data.model.ChatMessagesResponse
@@ -32,6 +31,7 @@ import com.example.data.model.UpdateOrderTypesResponse
 import com.example.data.network.PohNetworkProvider
 import com.example.data.network.PohOrderApiService
 import com.example.fcm.PohFcmManager
+import kotlinx.coroutines.CancellationException
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import retrofit2.Response
@@ -88,6 +88,13 @@ class PohOrderRepository(
             // kesalahan PARSE respons server, bukan gangguan jaringan —
             // jangan laporkan sebagai "gagal terhubung".
             ApiResult.Error("Respons server tidak dapat dibaca. Silakan coba lagi nanti.")
+        } catch (e: CancellationException) {
+            // AN-S1: CancellationException (subclass Exception) JANGAN ditelan
+            // jadi Error biasa — pembatalan (timeout withTimeoutOrNull,
+            // ganti filter, dsb.) harus merambat agar pemanggil bisa
+            // membedakan "dibatalkan" dari "gagal", dan pesan timeout
+            // "Koneksi lambat..." dari ViewModel bisa tampil.
+            throw e
         } catch (_: IOException) {
             ApiResult.Error("Gagal terhubung ke server. Periksa koneksi internet Anda.")
         } catch (e: Exception) {
@@ -162,9 +169,6 @@ class PohOrderRepository(
     // --- Produk & Kategori ---
     suspend fun getProducts(page: Int = 1, limit: Int = 100): ApiResult<ProductsListResponse> =
         safeCall { api.getProducts(page, limit) }
-
-    suspend fun getCategories(page: Int = 1, limit: Int = 100): ApiResult<CategoriesListResponse> =
-        safeCall { api.getCategories(page, limit) }
 
     suspend fun uploadImage(context: Context, uri: Uri): ApiResult<String> {
         val partResult = PohNetworkProvider.buildImagePart(context, uri, "file")

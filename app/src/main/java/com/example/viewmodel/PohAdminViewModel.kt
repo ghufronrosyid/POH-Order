@@ -30,14 +30,17 @@ import com.example.data.repository.PohOrderRepository
 import com.example.fcm.PohFcmManager
 import com.example.updater.AppUpdaterManager
 import com.example.util.OrderAlertNotifier
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicBoolean
 
 enum class AuthStatus {
     CHECKING,
@@ -113,6 +116,10 @@ data class PohAdminUiState(
     val chatSessionsPage: Int = 1,
     val hasMoreChatSessions: Boolean = false,
     val isLoadingMoreChats: Boolean = false,
+    // AN-R2: pagination FAQ (server mengirim pagination.hasMore).
+    val faqsPage: Int = 1,
+    val hasMoreFaqs: Boolean = false,
+    val isLoadingMoreFaqs: Boolean = false,
 
     // Screen 6 & 10: Tenant Profile & Pengaturan
     val tenantProfile: TenantProfile = TenantProfile(),
@@ -127,9 +134,20 @@ data class PohAdminUiState(
     // Screen 9: Laporan
     val reportPeriod: ReportPeriod = ReportPeriod.TIGA_PULUH_HARI,
     val laporan: LaporanResponse = LaporanResponse(),
+    // AN-R2: pagination rincian laporan (server mengirim pagination.hasMore).
+    val laporanPage: Int = 1,
+    val hasMoreLaporan: Boolean = false,
+    val isLoadingMoreLaporan: Boolean = false,
 
     // Screen 11: Tagihan
     val billing: BillingResponse = BillingResponse(),
+    // AN-R2: pagination invoice tagihan (server mengirim pagination.hasMore).
+    // Layar hanya menampilkan 1 card teratas (perintah user, AN-R3) sehingga
+    // tombol muat-lagi tidak ditampilkan — state ini disiapkan untuk pemakaian
+    // mendatang tanpa mengubah tampilan.
+    val billingPage: Int = 1,
+    val hasMoreBilling: Boolean = false,
+    val isLoadingMoreBilling: Boolean = false,
 
     // Connectivity & Feedback
     val isOnline: Boolean = true,
@@ -176,6 +194,37 @@ class PohAdminViewModel(
     private var lastKnownPendingVerif: Int? = null
     private var wasOffline: Boolean = false
 
+    // AN-S3: job load yang bisa dibatalkan — load lama yang dibatalkan tidak
+    // boleh menimpa hasil load terbaru (ganti filter / reload paksa).
+    private var ordersLoadJob: Job? = null
+    private var ordersLoadSeq = 0
+    private var verifLoadJob: Job? = null
+    private var productsLoadJob: Job? = null
+    private var profileLoadJob: Job? = null
+    // AN-S3: guard polling senyap (tanpa flag loading di state).
+    private var pollInFlight = AtomicBoolean(false)
+    // AN-S3: perubahan range chart yang datang saat dashboard sedang dimuat.
+    private var pendingChartRange: ChartRange? = null
+
+    /**
+     * AN-S3: klaim flag loading secara atomik (check-and-set dalam satu
+     * StateFlow.update) SEBELUM viewModelScope.launch — dua pemanggil
+     * berurutan tidak bisa sama-sama lolos guard.
+     */
+    private fun tryClaimLoading(
+        isLoading: (PohAdminUiState) -> Boolean,
+        markLoading: PohAdminUiState.() -> PohAdminUiState
+    ): Boolean {
+        var claimed = false
+        _uiState.update { s ->
+            if (isLoading(s)) s else {
+                claimed = true
+                s.markLoading()
+            }
+        }
+        return claimed
+    }
+
     init {
         observeGlobalUnauthorized()
         checkExistingSession()
@@ -191,7 +240,12 @@ class PohAdminViewModel(
                     PohAdminUiState(
                         authStatus = AuthStatus.UNAUTHENTICATED,
                         isOnline = it.isOnline,
-                        loginError = "Sesi Anda telah berakhir. Silakan login kembali."
+                        loginError = "Sesi Anda telah berakhir. Silakan login kembali.",
+                        // AN-R7: pertahankan snackbarNonce — reset ke 0 bisa
+                        // menelan pesan snackbar berikutnya (LaunchedEffect
+                        // keyed by nonce tidak terpicu bila nonce kembali
+                        // ke nilai yang sudah pernah tampil).
+                        snackbarNonce = it.snackbarNonce
                     )
                 }
             }
@@ -210,7 +264,11 @@ class PohAdminViewModel(
     fun pollSilently(context: Context) {
         val current = _uiState.value
         if (current.authStatus != AuthStatus.AUTHENTICATED || !current.isOnline) return
+        // AN-S3: jangan tumpuk polling — interval 45 dtk + koneksi lambat
+        // bisa membuat dua polling berjalan bersamaan dan saling menimpa.
+        if (!pollInFlight.compareAndSet(false, true)) return
         viewModelScope.launch {
+            try {
             val days = current.chartRange.days
             val statsDef = async { repository.getStats(days) }
             val notifDef = async { repository.getNotifications() }
@@ -263,7 +321,10 @@ class PohAdminViewModel(
                         unreadNotificationsCount = notifRes.data.unread
                     )
                 }
-                if (ordersRes is ApiResult.Success) {
+                // AN-S3: hanya terapkan daftar pesanan bila filter belum
+                // berubah selama polling — hasil filter lama tidak boleh
+                // menimpa daftar yang sedang dilihat user.
+                if (ordersRes is ApiResult.Success && s.orderFilter == current.orderFilter) {
                     next = next.copy(
                         orders = ordersRes.data.orders,
                         orderCounts = ordersRes.data.counts
@@ -279,6 +340,9 @@ class PohAdminViewModel(
                     next = next.copy(snackbarMessage = alertSnackbar, snackbarNonce = next.snackbarNonce + 1)
                 }
                 next
+            }
+            } finally {
+                pollInFlight.set(false)
             }
         }
     }
@@ -333,7 +397,12 @@ class PohAdminViewModel(
         }
         viewModelScope.launch {
             _uiState.update { it.copy(isLoggingIn = true, loginError = null) }
-            when (val res = repository.login(trimmedEmail, password)) {
+            // AN-S6: batasi login 8 dtk seperti checkExistingSession — jangan
+            // gantung spinner ~50 dtk di koneksi buruk.
+            val res = withTimeoutOrNull(8_000L) {
+                repository.login(trimmedEmail, password)
+            } ?: ApiResult.Error("Koneksi lambat, silakan coba lagi.")
+            when (res) {
                 is ApiResult.Success -> {
                     // Fetch tenant profile immediately (login does not return tenant info)
                     // S10: batasi 8 dtk seperti checkExistingSession — jangan gantung login.
@@ -367,7 +436,9 @@ class PohAdminViewModel(
 
     fun logout(context: Context) {
         viewModelScope.launch {
-            PohFcmManager.unregisterTokenBeforeLogout(context)
+            // AN-R4: JANGAN panggil unregisterTokenBeforeLogout di sini —
+            // repository.logout() sudah memanggilnya; panggilan ganda
+            // mengirim DELETE fcm-token dua kali.
             // K3: bersihkan state updater agar overlay update blocking tidak
             // menutupi layar login sesudah logout.
             AppUpdaterManager.dismissUpdate()
@@ -496,10 +567,10 @@ class PohAdminViewModel(
     // SCREEN 1: RINGKASAN & NOTIFIKASI
     // =========================================================================
     fun refreshDashboardBundle() {
-        // S5: jangan tumpuk refresh dashboard bila satu sudah berjalan.
-        if (_uiState.value.isDashboardLoading) return
+        // AN-S3: klaim flag SEBELUM launch — guard atomik, bukan cek
+        // lalu set di dalam launch.
+        if (!tryClaimLoading({ it.isDashboardLoading }, { copy(isDashboardLoading = true) })) return
         viewModelScope.launch {
-            _uiState.update { it.copy(isDashboardLoading = true) }
             val days = _uiState.value.chartRange.days
             val statsDef = async { repository.getStats(days) }
             val profileDef = async { repository.getPengaturan() }
@@ -519,7 +590,14 @@ class PohAdminViewModel(
             val notifRes = notifDef.await()
             val ordersRes = ordersCountDef.await()
 
-            var errMsg: String? = null
+            // AN-S7: laporkan SEMUA bagian yang gagal, bukan hanya stats —
+            // data basi tidak boleh tampil seolah segar tanpa kabar.
+            val failedParts = buildList {
+                if (statsRes is ApiResult.Error) add("statistik")
+                if (profileRes is ApiResult.Error) add("profil toko")
+                if (notifRes is ApiResult.Error) add("notifikasi")
+                if (ordersRes is ApiResult.Error) add("pesanan")
+            }
             _uiState.update { s ->
                 var next = s.copy(isDashboardLoading = false)
                 when (statsRes) {
@@ -528,7 +606,7 @@ class PohAdminViewModel(
                         lastKnownPendingVerif = statsRes.data.pendingVerif
                         next = next.copy(stats = statsRes.data)
                     }
-                    is ApiResult.Error -> errMsg = statsRes.message
+                    is ApiResult.Error -> Unit
                 }
                 if (profileRes is ApiResult.Success) {
                     next = next.copy(tenantProfile = profileRes.data)
@@ -545,16 +623,31 @@ class PohAdminViewModel(
                         orderCounts = ordersRes.data.counts
                     )
                 }
-                if (errMsg != null) next = next.copy(snackbarMessage = errMsg, snackbarNonce = next.snackbarNonce + 1)
+                if (failedParts.isNotEmpty()) {
+                    next = next.copy(
+                        snackbarMessage = "Sebagian data gagal dimuat: ${failedParts.joinToString(", ")}. Tarik ke bawah untuk muat ulang.",
+                        snackbarNonce = next.snackbarNonce + 1
+                    )
+                }
                 next
+            }
+            // AN-S3: jalankan perubahan range chart yang sempat antre.
+            pendingChartRange?.let { pending ->
+                pendingChartRange = null
+                selectChartRange(pending)
             }
         }
     }
 
     fun selectChartRange(range: ChartRange) {
         _uiState.update { it.copy(chartRange = range) }
+        // AN-S3: guard atomik pada flag yang sama dengan dashboard bundle.
+        // Bila bundle sedang dimuat, antre — jangan buang perubahan range.
+        if (!tryClaimLoading({ it.isDashboardLoading }, { copy(isDashboardLoading = true) })) {
+            pendingChartRange = range
+            return
+        }
         viewModelScope.launch {
-            _uiState.update { it.copy(isDashboardLoading = true) }
             when (val res = repository.getStats(range.days)) {
                 is ApiResult.Success -> _uiState.update {
                     it.copy(isDashboardLoading = false, stats = res.data)
@@ -562,6 +655,10 @@ class PohAdminViewModel(
                 is ApiResult.Error -> _uiState.update {
                     it.copy(isDashboardLoading = false, snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
                 }
+            }
+            pendingChartRange?.let { pending ->
+                pendingChartRange = null
+                selectChartRange(pending)
             }
         }
     }
@@ -572,7 +669,7 @@ class PohAdminViewModel(
             beginMutation(MUT_STORE_OPEN)
             when (val res = repository.updatePengaturan(mapOf("manuallyClosed" to nextClosed))) {
                 is ApiResult.Success -> {
-                    loadPengaturan()
+                    loadPengaturan(force = true)
                     endMutation(MUT_STORE_OPEN)
                     _uiState.update {
                         it.copy(
@@ -629,23 +726,36 @@ class PohAdminViewModel(
     // =========================================================================
     // SCREEN 2: PESANAN
     // =========================================================================
-    fun loadOrders(filter: OrderStatus? = _uiState.value.orderFilter) {
+    fun loadOrders(filter: OrderStatus? = _uiState.value.orderFilter, force: Boolean = false) {
         val current = _uiState.value
-        // S5: jangan tumpuk muat pesanan untuk filter yang sama.
-        if (current.isOrdersLoading && filter == current.orderFilter) return
+        // AN-S3: jangan tumpuk muat pesanan untuk filter yang sama.
+        if (current.isOrdersLoading && filter == current.orderFilter && !force) return
         val targetLimit = if (filter == current.orderFilter) current.ordersLimit else 100
-        viewModelScope.launch {
-            _uiState.update { it.copy(isOrdersLoading = true, orderFilter = filter, ordersLimit = targetLimit) }
+        // AN-S3: batalkan load lama — hasilnya (filter lama) tidak boleh
+        // menimpa hasil filter terbaru; reload paksa pasca-mutasi juga
+        // membatalkan load basi yang sedang berjalan, bukan dibuang diam-diam.
+        ordersLoadJob?.cancel()
+        val mySeq = ++ordersLoadSeq
+        // AN-S3: set flag SEBELUM launch (check-and-set di main thread).
+        _uiState.update { it.copy(isOrdersLoading = true, orderFilter = filter, ordersLimit = targetLimit) }
+        ordersLoadJob = viewModelScope.launch {
             when (val res = repository.getOrders(status = filter?.apiValue, limit = targetLimit)) {
-                is ApiResult.Success -> _uiState.update {
-                    it.copy(
-                        isOrdersLoading = false,
-                        orders = res.data.orders,
-                        orderCounts = res.data.counts
-                    )
+                is ApiResult.Success -> {
+                    // Hanya terapkan bila load ini masih yang terbaru.
+                    if (mySeq != ordersLoadSeq) return@launch
+                    _uiState.update {
+                        it.copy(
+                            isOrdersLoading = false,
+                            orders = res.data.orders,
+                            orderCounts = res.data.counts
+                        )
+                    }
                 }
-                is ApiResult.Error -> _uiState.update {
-                    it.copy(isOrdersLoading = false, snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
+                is ApiResult.Error -> {
+                    if (mySeq != ordersLoadSeq) return@launch
+                    _uiState.update {
+                        it.copy(isOrdersLoading = false, snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
+                    }
                 }
             }
         }
@@ -682,9 +792,11 @@ class PohAdminViewModel(
         _uiState.update {
             it.copy(currentTab = BottomTab.PESANAN, selectedOrderId = orderId)
         }
-        // Ensure full order object is loaded (e.g. if tapped from Ringkasan recentOrders)
+        // AN-S8: pertahankan filter aktif — jangan reset ke null. Bila order
+        // tidak ada di daftar saat ini, muat ulang dengan filter yang sedang
+        // aktif, bukan tanpa filter.
         if (_uiState.value.orders.none { it.id == orderId }) {
-            loadOrders(null)
+            loadOrders(_uiState.value.orderFilter)
         }
     }
 
@@ -694,11 +806,11 @@ class PohAdminViewModel(
             _uiState.update {
                 it.copy(
                     currentTab = BottomTab.PESANAN,
-                    selectedOrderId = cleanId,
-                    orderFilter = null
+                    selectedOrderId = cleanId
                 )
             }
-            loadOrders(null)
+            // AN-S8: muat dengan filter yang sedang aktif, bukan null.
+            loadOrders(_uiState.value.orderFilter)
         } else {
             selectTab(BottomTab.PESANAN)
         }
@@ -719,8 +831,8 @@ class PohAdminViewModel(
                             snackbarMessage = "Status pesanan diperbarui ke ${newStatus.label}",
                             snackbarNonce = it.snackbarNonce + 1)
                     }
-                    loadOrders(_uiState.value.orderFilter)
-                    loadVerifications(_uiState.value.verificationTabStatus)
+                    loadOrders(_uiState.value.orderFilter, force = true)
+                    loadVerifications(_uiState.value.verificationTabStatus, force = true)
                     refreshDashboardStatsOnly()
                 }
                 is ApiResult.Error -> {
@@ -745,23 +857,33 @@ class PohAdminViewModel(
     // =========================================================================
     // SCREEN 3: VERIFIKASI PEMBAYARAN
     // =========================================================================
-    fun loadVerifications(tabStatus: OrderStatus = _uiState.value.verificationTabStatus) {
-        // S5: jangan tumpuk muat verifikasi untuk tab yang sama.
-        if (_uiState.value.isVerificationsLoading && tabStatus == _uiState.value.verificationTabStatus) return
-        viewModelScope.launch {
-            _uiState.update {
-                it.copy(isVerificationsLoading = true, verificationTabStatus = tabStatus)
-            }
+    fun loadVerifications(tabStatus: OrderStatus = _uiState.value.verificationTabStatus, force: Boolean = false) {
+        // AN-S3: jangan tumpuk muat verifikasi untuk tab yang sama.
+        if (!force && _uiState.value.isVerificationsLoading && tabStatus == _uiState.value.verificationTabStatus) return
+        // AN-S3: batalkan load lama (ganti tab / reload paksa pasca-mutasi)
+        // agar hasilnya tidak menimpa tab terbaru.
+        verifLoadJob?.cancel()
+        // AN-S3: set flag SEBELUM launch.
+        _uiState.update {
+            it.copy(isVerificationsLoading = true, verificationTabStatus = tabStatus)
+        }
+        verifLoadJob = viewModelScope.launch {
             when (val res = repository.getOrders(status = tabStatus.apiValue, limit = 100)) {
-                is ApiResult.Success -> _uiState.update {
-                    it.copy(
-                        isVerificationsLoading = false,
-                        verificationOrders = res.data.orders,
-                        orderCounts = res.data.counts
-                    )
+                is ApiResult.Success -> {
+                    ensureActive()
+                    _uiState.update {
+                        it.copy(
+                            isVerificationsLoading = false,
+                            verificationOrders = res.data.orders,
+                            orderCounts = res.data.counts
+                        )
+                    }
                 }
-                is ApiResult.Error -> _uiState.update {
-                    it.copy(isVerificationsLoading = false, snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
+                is ApiResult.Error -> {
+                    ensureActive()
+                    _uiState.update {
+                        it.copy(isVerificationsLoading = false, snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
+                    }
                 }
             }
         }
@@ -779,23 +901,35 @@ class PohAdminViewModel(
     // =========================================================================
     // SCREEN 4: PRODUK & KATEGORI (CRUD + MULTIPART IMAGE UPLOAD)
     // =========================================================================
-    fun loadProductsAndCategories() {
-        // S5: jangan tumpuk muat produk/kategori bila satu sudah berjalan.
-        if (_uiState.value.isProductsLoading) return
-        viewModelScope.launch {
-            _uiState.update { it.copy(isProductsLoading = true) }
+    fun loadProductsAndCategories(force: Boolean = false) {
+        // AN-S3: jangan tumpuk muat produk/kategori bila satu sudah berjalan.
+        if (!force && _uiState.value.isProductsLoading) return
+        // AN-S3: batalkan load lama — reload paksa pasca-mutasi tidak boleh
+        // dibuang diam-diam bila load sejenis sedang berjalan.
+        productsLoadJob?.cancel()
+        // AN-S3: set flag SEBELUM launch.
+        _uiState.update { it.copy(isProductsLoading = true) }
+        productsLoadJob = viewModelScope.launch {
             when (val res = repository.getProducts(page = 1, limit = 100)) {
-                is ApiResult.Success -> _uiState.update {
-                    it.copy(
-                        isProductsLoading = false,
-                        products = res.data.products,
-                        categories = res.data.categories,
-                        productsPage = 1,
-                        hasMoreProducts = res.data.products.size >= 100
-                    )
+                is ApiResult.Success -> {
+                    ensureActive()
+                    _uiState.update {
+                        it.copy(
+                            isProductsLoading = false,
+                            products = res.data.products,
+                            categories = res.data.categories,
+                            productsPage = 1,
+                            // AN-R6: hasMore dari server — `size >= 100`
+                            // memicu satu fetch kosong tambahan bila produk pas 100.
+                            hasMoreProducts = res.data.pagination.productsHasMore
+                        )
+                    }
                 }
-                is ApiResult.Error -> _uiState.update {
-                    it.copy(isProductsLoading = false, snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
+                is ApiResult.Error -> {
+                    ensureActive()
+                    _uiState.update {
+                        it.copy(isProductsLoading = false, snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
+                    }
                 }
             }
         }
@@ -816,7 +950,8 @@ class PohAdminViewModel(
                         products = s.products + appended,
                         categories = if (res.data.categories.isNotEmpty()) res.data.categories else s.categories,
                         productsPage = nextPage,
-                        hasMoreProducts = res.data.products.size >= 100
+                        // AN-R6: hasMore dari server, bukan `size >= 100`.
+                        hasMoreProducts = res.data.pagination.productsHasMore
                     )
                 }
                 is ApiResult.Error -> _uiState.update {
@@ -906,7 +1041,7 @@ class PohAdminViewModel(
                             snackbarMessage = if (id == null) "Produk ditambahkan" else "Produk diperbarui",
                             snackbarNonce = it.snackbarNonce + 1)
                     }
-                    loadProductsAndCategories()
+                    loadProductsAndCategories(force = true)
                 }
                 is ApiResult.Error -> {
                     endMutation(MUT_PRODUCT)
@@ -924,7 +1059,7 @@ class PohAdminViewModel(
             when (val res = repository.updateProduct(product.id, mapOf("isActive" to !product.isActive))) {
                 is ApiResult.Success -> {
                     endMutation(MUT_PRODUCT)
-                    loadProductsAndCategories()
+                    loadProductsAndCategories(force = true)
                 }
                 is ApiResult.Error -> {
                     endMutation(MUT_PRODUCT)
@@ -943,7 +1078,7 @@ class PohAdminViewModel(
                 is ApiResult.Success -> {
                     endMutation(MUT_PRODUCT)
                     _uiState.update { it.copy(snackbarMessage = "Produk dihapus", snackbarNonce = it.snackbarNonce + 1) }
-                    loadProductsAndCategories()
+                    loadProductsAndCategories(force = true)
                 }
                 is ApiResult.Error -> {
                     endMutation(MUT_PRODUCT)
@@ -972,7 +1107,7 @@ class PohAdminViewModel(
                             snackbarMessage = if (id == null) "Kategori ditambahkan" else "Kategori diperbarui",
                             snackbarNonce = it.snackbarNonce + 1)
                     }
-                    loadProductsAndCategories()
+                    loadProductsAndCategories(force = true)
                 }
                 is ApiResult.Error -> {
                     endMutation(MUT_CATEGORY)
@@ -991,7 +1126,7 @@ class PohAdminViewModel(
                 is ApiResult.Success -> {
                     endMutation(MUT_CATEGORY)
                     _uiState.update { it.copy(snackbarMessage = "Kategori dihapus", snackbarNonce = it.snackbarNonce + 1) }
-                    loadProductsAndCategories()
+                    loadProductsAndCategories(force = true)
                 }
                 is ApiResult.Error -> {
                     endMutation(MUT_CATEGORY)
@@ -1007,10 +1142,9 @@ class PohAdminViewModel(
     // SCREEN 5: CHAT / KONSULTASI AI + FAQ + SARAN AI
     // =========================================================================
     fun loadChatHub() {
-        // S5: jangan tumpuk muat chat/FAQ bila satu sudah berjalan.
-        if (_uiState.value.isChatLoading) return
+        // AN-S3: klaim flag SEBELUM launch — guard atomik.
+        if (!tryClaimLoading({ it.isChatLoading }, { copy(isChatLoading = true) })) return
         viewModelScope.launch {
-            _uiState.update { it.copy(isChatLoading = true) }
             val sessionsDef = async { repository.getChatSessions(page = 1, limit = 100) }
             val faqsDef = async { repository.getFaqs() }
             val sugDef = async { repository.getFaqSuggestions() }
@@ -1019,26 +1153,42 @@ class PohAdminViewModel(
             val faqsRes = faqsDef.await()
             val sugRes = sugDef.await()
 
-            var err: String? = null
+            // AN-S7: laporkan SEMUA bagian yang gagal, bukan hanya yang pertama.
+            val failedParts = buildList {
+                if (sessionsRes is ApiResult.Error) add("sesi chat")
+                if (faqsRes is ApiResult.Error) add("FAQ")
+                if (sugRes is ApiResult.Error) add("saran AI")
+            }
             _uiState.update { s ->
                 var next = s.copy(isChatLoading = false)
                 when (sessionsRes) {
                     is ApiResult.Success -> next = next.copy(
                         chatSessions = sessionsRes.data.sessions,
                         chatSessionsPage = 1,
-                        hasMoreChatSessions = sessionsRes.data.sessions.size >= 100
+                        // AN-R6: hasMore dari server, bukan `size >= 100`.
+                        hasMoreChatSessions = sessionsRes.data.pagination.hasMore
                     )
-                    is ApiResult.Error -> err = sessionsRes.message
+                    is ApiResult.Error -> Unit
                 }
                 when (faqsRes) {
-                    is ApiResult.Success -> next = next.copy(faqs = faqsRes.data.faqs)
-                    is ApiResult.Error -> if (err == null) err = faqsRes.message
+                    is ApiResult.Success -> next = next.copy(
+                        faqs = faqsRes.data.faqs,
+                        faqsPage = 1,
+                        // AN-R2: hasMore dari server.
+                        hasMoreFaqs = faqsRes.data.pagination.hasMore
+                    )
+                    is ApiResult.Error -> Unit
                 }
                 when (sugRes) {
                     is ApiResult.Success -> next = next.copy(faqSuggestions = sugRes.data.suggestions)
-                    is ApiResult.Error -> if (err == null) err = sugRes.message
+                    is ApiResult.Error -> Unit
                 }
-                if (err != null) next = next.copy(snackbarMessage = err, snackbarNonce = next.snackbarNonce + 1)
+                if (failedParts.isNotEmpty()) {
+                    next = next.copy(
+                        snackbarMessage = "Sebagian data gagal dimuat: ${failedParts.joinToString(", ")}.",
+                        snackbarNonce = next.snackbarNonce + 1
+                    )
+                }
                 next
             }
         }
@@ -1058,11 +1208,37 @@ class PohAdminViewModel(
                         isLoadingMoreChats = false,
                         chatSessions = s.chatSessions + appended,
                         chatSessionsPage = nextPage,
-                        hasMoreChatSessions = res.data.sessions.size >= 100
+                        // AN-R6: hasMore dari server, bukan `size >= 100`.
+                        hasMoreChatSessions = res.data.pagination.hasMore
                     )
                 }
                 is ApiResult.Error -> _uiState.update {
                     it.copy(isLoadingMoreChats = false, snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
+                }
+            }
+        }
+    }
+
+    /** AN-R2: muat halaman FAQ berikutnya (dipakai tombol "Muat FAQ Lainnya"). */
+    fun loadMoreFaqs() {
+        val current = _uiState.value
+        if (current.isLoadingMoreFaqs || current.isChatLoading || !current.hasMoreFaqs) return
+        val nextPage = current.faqsPage + 1
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingMoreFaqs = true) }
+            when (val res = repository.getFaqs(page = nextPage, limit = 100)) {
+                is ApiResult.Success -> _uiState.update { s ->
+                    val existingIds = s.faqs.mapTo(HashSet()) { it.id }
+                    val appended = res.data.faqs.filter { it.id !in existingIds }
+                    s.copy(
+                        isLoadingMoreFaqs = false,
+                        faqs = s.faqs + appended,
+                        faqsPage = nextPage,
+                        hasMoreFaqs = res.data.pagination.hasMore
+                    )
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(isLoadingMoreFaqs = false, snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
                 }
             }
         }
@@ -1244,17 +1420,27 @@ class PohAdminViewModel(
     // =========================================================================
     // SCREEN 6 & 10: PROFIL TOKO & PENGATURAN (GET/PATCH admin/pengaturan)
     // =========================================================================
-    fun loadPengaturan() {
-        // S5: jangan tumpuk muat pengaturan bila satu sudah berjalan.
-        if (_uiState.value.isProfileLoading) return
-        viewModelScope.launch {
-            _uiState.update { it.copy(isProfileLoading = true) }
+    fun loadPengaturan(force: Boolean = false) {
+        // AN-S3: jangan tumpuk muat pengaturan bila satu sudah berjalan.
+        if (!force && _uiState.value.isProfileLoading) return
+        // AN-S3: batalkan load lama — reload paksa pasca-mutasi tidak boleh
+        // dibuang diam-diam bila load sejenis sedang berjalan.
+        profileLoadJob?.cancel()
+        // AN-S3: set flag SEBELUM launch.
+        _uiState.update { it.copy(isProfileLoading = true) }
+        profileLoadJob = viewModelScope.launch {
             when (val res = repository.getPengaturan()) {
-                is ApiResult.Success -> _uiState.update {
-                    it.copy(isProfileLoading = false, tenantProfile = res.data)
+                is ApiResult.Success -> {
+                    ensureActive()
+                    _uiState.update {
+                        it.copy(isProfileLoading = false, tenantProfile = res.data)
+                    }
                 }
-                is ApiResult.Error -> _uiState.update {
-                    it.copy(isProfileLoading = false, snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
+                is ApiResult.Error -> {
+                    ensureActive()
+                    _uiState.update {
+                        it.copy(isProfileLoading = false, snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
+                    }
                 }
             }
         }
@@ -1306,7 +1492,7 @@ class PohAdminViewModel(
                 is ApiResult.Success -> {
                     endMutation(MUT_PROFILE)
                     _uiState.update { it.copy(snackbarMessage = "Profil toko disimpan", snackbarNonce = it.snackbarNonce + 1) }
-                    loadPengaturan()
+                    loadPengaturan(force = true)
                 }
                 is ApiResult.Error -> {
                     endMutation(MUT_PROFILE)
@@ -1376,7 +1562,7 @@ class PohAdminViewModel(
                 is ApiResult.Success -> {
                     endMutation(MUT_SETTINGS)
                     _uiState.update { it.copy(snackbarMessage = "Pengaturan toko disimpan", snackbarNonce = it.snackbarNonce + 1) }
-                    loadPengaturan()
+                    loadPengaturan(force = true)
                 }
                 is ApiResult.Error -> {
                     endMutation(MUT_SETTINGS)
@@ -1401,7 +1587,7 @@ class PohAdminViewModel(
                         }
                         return@launch
                     }
-                    is ApiResult.Success -> loadPengaturan()
+                    is ApiResult.Success -> loadPengaturan(force = true)
                 }
             }
 
@@ -1428,10 +1614,9 @@ class PohAdminViewModel(
     // SCREEN 7: PEMBAYARAN (GET / PUT full PaymentSettings)
     // =========================================================================
     fun loadPaymentSettings() {
-        // S5: jangan tumpuk muat pengaturan pembayaran bila satu sudah berjalan.
-        if (_uiState.value.isPaymentLoading) return
+        // AN-S3: klaim flag SEBELUM launch — guard atomik.
+        if (!tryClaimLoading({ it.isPaymentLoading }, { copy(isPaymentLoading = true) })) return
         viewModelScope.launch {
-            _uiState.update { it.copy(isPaymentLoading = true) }
             when (val res = repository.getPaymentSettings()) {
                 is ApiResult.Success -> _uiState.update {
                     it.copy(isPaymentLoading = false, paymentSettings = res.data)
@@ -1503,10 +1688,9 @@ class PohAdminViewModel(
     // SCREEN 8: TIPE PESANAN (GET / PUT admin/order-types)
     // =========================================================================
     fun loadOrderTypes() {
-        // S5: jangan tumpuk muat tipe pesanan bila satu sudah berjalan.
-        if (_uiState.value.isOrderTypesLoading) return
+        // AN-S3: klaim flag SEBELUM launch — guard atomik.
+        if (!tryClaimLoading({ it.isOrderTypesLoading }, { copy(isOrderTypesLoading = true) })) return
         viewModelScope.launch {
-            _uiState.update { it.copy(isOrderTypesLoading = true) }
             when (val res = repository.getOrderTypes()) {
                 is ApiResult.Success -> _uiState.update {
                     it.copy(isOrderTypesLoading = false, orderTypesState = res.data)
@@ -1549,16 +1733,50 @@ class PohAdminViewModel(
     // SCREEN 9: LAPORAN (GET admin/laporan?range=)
     // =========================================================================
     fun loadLaporan(period: ReportPeriod = _uiState.value.reportPeriod) {
-        // S5: jangan tumpuk muat laporan untuk periode yang sama.
-        if (_uiState.value.isReportLoading && period == _uiState.value.reportPeriod) return
+        // AN-S3: guard atomik — klaim flag SEBELUM launch; hanya tolak bila
+        // periode yang sama sedang dimuat.
+        if (!tryClaimLoading(
+                { it.isReportLoading && period == it.reportPeriod },
+                { copy(isReportLoading = true, reportPeriod = period) }
+            )) return
         viewModelScope.launch {
-            _uiState.update { it.copy(isReportLoading = true, reportPeriod = period) }
             when (val res = repository.getLaporan(range = period.apiRange, page = 1, limit = 500)) {
                 is ApiResult.Success -> _uiState.update {
-                    it.copy(isReportLoading = false, laporan = res.data)
+                    it.copy(
+                        isReportLoading = false,
+                        laporan = res.data,
+                        laporanPage = 1,
+                        // AN-R2: hasMore dari server.
+                        hasMoreLaporan = res.data.pagination.hasMore
+                    )
                 }
                 is ApiResult.Error -> _uiState.update {
                     it.copy(isReportLoading = false, snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
+                }
+            }
+        }
+    }
+
+    /** AN-R2: muat halaman rincian laporan berikutnya (append, agregat tetap). */
+    fun loadMoreLaporan() {
+        val current = _uiState.value
+        if (current.isLoadingMoreLaporan || current.isReportLoading || !current.hasMoreLaporan) return
+        val nextPage = current.laporanPage + 1
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingMoreLaporan = true) }
+            when (val res = repository.getLaporan(range = current.reportPeriod.apiRange, page = nextPage, limit = 500)) {
+                is ApiResult.Success -> _uiState.update { s ->
+                    val existingIds = s.laporan.rincian.mapTo(HashSet()) { it.id }
+                    val appended = res.data.rincian.filter { it.id !in existingIds }
+                    s.copy(
+                        isLoadingMoreLaporan = false,
+                        laporan = s.laporan.copy(rincian = s.laporan.rincian + appended),
+                        laporanPage = nextPage,
+                        hasMoreLaporan = res.data.pagination.hasMore
+                    )
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(isLoadingMoreLaporan = false, snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
                 }
             }
         }
@@ -1568,16 +1786,48 @@ class PohAdminViewModel(
     // SCREEN 11: TAGIHAN (GET admin/billing & POST admin/billing/proof)
     // =========================================================================
     fun loadBilling() {
-        // S5: jangan tumpuk muat tagihan bila satu sudah berjalan.
-        if (_uiState.value.isBillingLoading) return
+        // AN-S3: klaim flag SEBELUM launch — guard atomik.
+        if (!tryClaimLoading({ it.isBillingLoading }, { copy(isBillingLoading = true) })) return
         viewModelScope.launch {
-            _uiState.update { it.copy(isBillingLoading = true) }
             when (val res = repository.getBilling(page = 1, limit = 100)) {
                 is ApiResult.Success -> _uiState.update {
-                    it.copy(isBillingLoading = false, billing = res.data)
+                    it.copy(
+                        isBillingLoading = false,
+                        billing = res.data,
+                        billingPage = 1,
+                        // AN-R2: hasMore dari server.
+                        hasMoreBilling = res.data.pagination.hasMore
+                    )
                 }
                 is ApiResult.Error -> _uiState.update {
                     it.copy(isBillingLoading = false, snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
+                }
+            }
+        }
+    }
+
+    /** AN-R2: muat halaman invoice berikutnya (append). Layar Tagihan saat
+     *  ini hanya menampilkan 1 card teratas (perintah user, AN-R3) sehingga
+     *  fungsi ini disiapkan untuk pemakaian mendatang tanpa mengubah tampilan. */
+    fun loadMoreBilling() {
+        val current = _uiState.value
+        if (current.isLoadingMoreBilling || current.isBillingLoading || !current.hasMoreBilling) return
+        val nextPage = current.billingPage + 1
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingMoreBilling = true) }
+            when (val res = repository.getBilling(page = nextPage, limit = 100)) {
+                is ApiResult.Success -> _uiState.update { s ->
+                    val existingIds = s.billing.invoices.mapTo(HashSet()) { it.id }
+                    val appended = res.data.invoices.filter { it.id !in existingIds }
+                    s.copy(
+                        isLoadingMoreBilling = false,
+                        billing = s.billing.copy(invoices = s.billing.invoices + appended),
+                        billingPage = nextPage,
+                        hasMoreBilling = res.data.pagination.hasMore
+                    )
+                }
+                is ApiResult.Error -> _uiState.update {
+                    it.copy(isLoadingMoreBilling = false, snackbarMessage = res.message, snackbarNonce = it.snackbarNonce + 1)
                 }
             }
         }

@@ -51,7 +51,16 @@ class PohOrderMessagingService : FirebaseMessagingService() {
             return
         }
 
-        val notificationId = orderId?.hashCode() ?: System.currentTimeMillis().toInt()
+        // AN-R6: id notifikasi stabil dari orderId + tipe notifikasi —
+        // hashCode() orderId saja bisa tabrakan antar dua pesanan berbeda
+        // (dan antar tipe NEW_ORDER vs PROOF_UPLOADED untuk pesanan yang
+        // sama, yang sebelumnya saling menimpa). Tanpa orderId, pakai
+        // waktu saat ini seperti sebelumnya.
+        val notificationId = if (orderId != null) {
+            "$type|$orderId".hashCode()
+        } else {
+            System.currentTimeMillis().toInt()
+        }
 
         val tapIntent = Intent(applicationContext, MainActivity::class.java).apply {
             action = PohFcmManager.ACTION_OPEN_ORDER

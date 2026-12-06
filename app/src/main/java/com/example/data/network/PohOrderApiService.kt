@@ -11,7 +11,6 @@ import java.io.ByteArrayOutputStream
 import kotlin.math.max
 import kotlin.math.roundToInt
 import com.example.data.model.BillingResponse
-import com.example.data.model.CategoriesListResponse
 import com.example.data.model.CategoryNameRequest
 import com.example.data.model.ChangePasswordRequest
 import com.example.data.model.ChatMessagesResponse
@@ -120,12 +119,6 @@ interface PohOrderApiService {
 
     @DELETE("admin/products/{id}")
     suspend fun deleteProduct(@Path("id") productId: String): Response<OkResponse>
-
-    @GET("admin/categories")
-    suspend fun getCategories(
-        @Query("page") page: Int = 1,
-        @Query("limit") limit: Int = 100
-    ): Response<CategoriesListResponse>
 
     @POST("admin/categories")
     suspend fun createCategory(@Body body: CategoryNameRequest): Response<OkResponse>

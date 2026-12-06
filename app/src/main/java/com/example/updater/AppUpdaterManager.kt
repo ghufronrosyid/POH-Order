@@ -91,6 +91,9 @@ object AppUpdaterManager {
     @Volatile
     private var activeDownloadId: Long? = null
 
+    @Volatile
+    private var downloadContext: Context? = null
+
     // Dedicated public HTTP client without POH admin cookies or any Authorization token.
     private val githubHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -196,10 +199,21 @@ object AppUpdaterManager {
      * ruang kosong, izin install ditolak) dan overlay tidak menutupi layar
      * login sesudah logout. Update akan ditawarkan lagi saat cold start /
      * cek manual berikutnya.
+     *
+     * AN-S2: pembatalan juga menghentikan unduhan di DownloadManager
+     * (remove), bukan hanya polling progres — bila tidak, unduhan lanjut
+     * diam-diam di latar belakang walau overlay sudah tertutup.
      */
     fun dismissUpdate() {
         activeDownloadJob?.cancel()
         activeDownloadJob = null
+        downloadContext?.let { ctx ->
+            activeDownloadId?.let { id ->
+                runCatching {
+                    (ctx.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager)?.remove(id)
+                }
+            }
+        }
         activeDownloadId = null
         _uiState.value = AppUpdateUiState()
     }
@@ -281,6 +295,7 @@ object AppUpdaterManager {
         }
 
         activeDownloadId = downloadId
+        downloadContext = appContext
         _uiState.update {
             it.copy(
                 phase = UpdatePhase.DOWNLOADING,
@@ -306,6 +321,11 @@ object AppUpdaterManager {
 
     /**
      * Checks unknown-app-sources permission on API 26+ and launches the system package installer.
+     *
+     * AN-S4: validasi ulang file APK (ukuran + ZIP/AndroidManifest.xml) di
+     * sini — file bisa rusak/tertimpa sesudah unduhan selesai (mis. user
+     * kembali dari Settings lama sesudah file dihapus aplikasi lain).
+     * Jangan instal file yang tidak valid.
      */
     fun triggerInstall(
         context: Context,
@@ -318,6 +338,17 @@ object AppUpdaterManager {
                 it.copy(
                     phase = UpdatePhase.ERROR,
                     errorMessage = "File pembaruan tidak ditemukan. Silakan unduh ulang."
+                )
+            }
+            return
+        }
+        val expectedSize = _uiState.value.updateInfo?.assetSizeBytes ?: 0L
+        if (!isValidApkFile(apkFile, expectedSize)) {
+            Log.w(TAG, "APK failed validation before install: ${apkFile.absolutePath}")
+            _uiState.update {
+                it.copy(
+                    phase = UpdatePhase.ERROR,
+                    errorMessage = "File APK pembaruan rusak atau tidak lengkap. Silakan unduh ulang."
                 )
             }
             return
@@ -355,7 +386,20 @@ object AppUpdaterManager {
         }
         val apkFile = state.downloadedApkPath?.let { File(it) }
         if (apkFile != null && apkFile.exists() && apkFile.length() > 0L) {
-            launchSystemApkInstaller(context, apkFile)
+            // AN-S4: validasi ulang sebelum instal — file bisa rusak/tertimpa
+            // selama user berada di Settings.
+            val expectedSize = state.updateInfo?.assetSizeBytes ?: 0L
+            if (!isValidApkFile(apkFile, expectedSize)) {
+                Log.w(TAG, "APK failed validation after returning from settings: ${apkFile.absolutePath}")
+                _uiState.update {
+                    it.copy(
+                        phase = UpdatePhase.ERROR,
+                        errorMessage = "File APK pembaruan rusak atau tidak lengkap. Silakan unduh ulang."
+                    )
+                }
+            } else {
+                launchSystemApkInstaller(context, apkFile)
+            }
         } else {
             _uiState.update {
                 it.copy(
