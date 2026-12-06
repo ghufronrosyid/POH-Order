@@ -69,6 +69,7 @@ import com.example.data.model.SuperadminTenant
 import com.example.data.model.formatIsoDateOnlyWib
 import com.example.data.model.formatIsoToWib
 import com.example.data.model.resolvePohImageUrl
+import com.example.data.network.PohNetworkProvider
 import com.example.ui.icons.PohIcons
 import com.example.ui.theme.GlassCard
 import com.example.ui.theme.GlassEmptyState
@@ -1058,8 +1059,8 @@ private fun SuperadminInvoiceCard(
     onUpdateInvoice: (SuperadminInvoice, String) -> Unit,
     onRecheckInvoice: (SuperadminInvoice) -> Unit
 ) {
-    val context = LocalContext.current
     val proofUrl = resolvePohImageUrl(invoice.proofUrl)
+    var showProofZoom by remember(invoice.id) { mutableStateOf(false) }
 
     GlassCard(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -1123,6 +1124,7 @@ private fun SuperadminInvoiceCard(
             Spacer(modifier = Modifier.height(12.dp))
             AsyncImage(
                 model = proofUrl,
+                imageLoader = PohNetworkProvider.imageLoader,
                 contentDescription = "Bukti pembayaran ${invoice.tenantName}",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
@@ -1130,17 +1132,11 @@ private fun SuperadminInvoiceCard(
                     .height(190.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .border(1.dp, PohBorderSubtle, RoundedCornerShape(16.dp))
-                    .clickable {
-                        runCatching {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse(proofUrl))
-                            )
-                        }
-                    }
+                    .clickable { showProofZoom = true }
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Ketuk gambar untuk membuka bukti pembayaran.",
+                text = "Ketuk gambar untuk memperbesar bukti pembayaran.",
                 style = MaterialTheme.typography.labelSmall,
                 color = PohTextMuted
             )
@@ -1252,6 +1248,30 @@ private fun SuperadminInvoiceCard(
                     }
                 )
             }
+        }
+    }
+
+    if (showProofZoom && proofUrl != null) {
+        PohGlassDialog(
+            onDismissRequest = { showProofZoom = false },
+            title = "Bukti Pembayaran",
+            subtitle = invoice.tenantName,
+            tone = PohAlertTone.BRAND,
+            icon = PohIcons.Receipt,
+            tag = "superadmin_proof_zoom_dialog",
+            dismissButtonText = "Tutup"
+        ) {
+            AsyncImage(
+                model = proofUrl,
+                imageLoader = PohNetworkProvider.imageLoader,
+                contentDescription = "Bukti pembayaran ${invoice.tenantName}",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(460.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .border(1.dp, PohBorderSubtle, RoundedCornerShape(16.dp))
+            )
         }
     }
 }
