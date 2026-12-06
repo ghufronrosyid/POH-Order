@@ -1,11 +1,19 @@
 package com.example.ui.theme
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -14,6 +22,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -22,6 +32,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -65,9 +76,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
@@ -102,8 +119,10 @@ import com.example.util.MapProjection
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /** Unified bottom clearance so FloatingPillBottomNav never overlaps scrollable content. */
 val PohBottomNavClearance = 124.dp
@@ -113,7 +132,253 @@ val PohTopBarClearance = 82.dp
 
 /** Unified horizontal screen gutter and card radius across all 11 admin screens. */
 val PohScreenHorizontalPadding = 16.dp
-val PohCardCornerRadius = 22.dp
+val PohCardCornerRadius = 30.dp
+
+/**
+ * Shared liquid entrance used by cards and glass surfaces across admin and
+ * superadmin. It only transforms the layer, so list layout never shifts.
+ */
+@Composable
+fun Modifier.liquidEntrance(): Modifier {
+    val progress = remember { Animatable(0f) }
+    val delayMillis = remember { (0..4).random() * 42 }
+    val density = LocalDensity.current.density
+
+    LaunchedEffect(Unit) {
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(
+                durationMillis = 640,
+                delayMillis = delayMillis,
+                easing = FastOutSlowInEasing
+            )
+        )
+    }
+
+    return this.graphicsLayer {
+        val value = progress.value.coerceIn(0f, 1f)
+        alpha = value
+        translationY = (1f - value) * 30f * density
+        scaleX = 0.94f + (0.06f * value)
+        scaleY = 0.96f + (0.04f * value)
+        rotationZ = (1f - value) * -1.1f
+        cameraDistance = 18f * density
+    }
+}
+
+/** Transparent green bubble sheen, rim light, and tiny trapped bubbles. */
+fun Modifier.liquidBubbleSurface(cornerRadius: Dp = PohCardCornerRadius): Modifier =
+    this.drawBehind {
+        if (size.width <= 0f || size.height <= 0f) return@drawBehind
+        val radiusPx = cornerRadius.toPx()
+        drawRoundRect(
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = if (PohThemeState.isDark) 0.20f else 0.52f),
+                    PohMint.copy(alpha = if (PohThemeState.isDark) 0.13f else 0.18f),
+                    Color.Transparent,
+                    PohTealAccent.copy(alpha = if (PohThemeState.isDark) 0.10f else 0.12f)
+                ),
+                start = Offset(0f, 0f),
+                end = Offset(size.width, size.height)
+            ),
+            cornerRadius = CornerRadius(radiusPx, radiusPx)
+        )
+        drawRoundRect(
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = if (PohThemeState.isDark) 0.62f else 0.88f),
+                    PohMint.copy(alpha = 0.42f),
+                    PohTealAccent.copy(alpha = 0.30f),
+                    Color.White.copy(alpha = 0.20f)
+                )
+            ),
+            cornerRadius = CornerRadius(radiusPx, radiusPx),
+            style = Stroke(width = 1.25.dp.toPx())
+        )
+
+        val bubbles = listOf(
+            Triple(0.10f, 0.16f, 15f),
+            Triple(0.88f, 0.22f, 10f),
+            Triple(0.78f, 0.86f, 18f),
+            Triple(0.24f, 0.92f, 8f)
+        )
+        bubbles.forEach { bubble ->
+            val center = Offset(size.width * bubble.first, size.height * bubble.second)
+            val bubbleRadius = bubble.third.dp.toPx()
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = if (PohThemeState.isDark) 0.20f else 0.46f),
+                        PohMint.copy(alpha = 0.10f),
+                        Color.Transparent
+                    ),
+                    center = center,
+                    radius = bubbleRadius
+                ),
+                radius = bubbleRadius,
+                center = center
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = if (PohThemeState.isDark) 0.24f else 0.52f),
+                radius = bubbleRadius,
+                center = center,
+                style = Stroke(width = 0.8.dp.toPx())
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = if (PohThemeState.isDark) 0.62f else 0.86f),
+                radius = bubbleRadius * 0.16f,
+                center = Offset(
+                    center.x - bubbleRadius * 0.34f,
+                    center.y - bubbleRadius * 0.38f
+                )
+            )
+        }
+    }
+
+@Composable
+private fun LiquidBubbleBackdropLayer() {
+    val isDark = PohThemeState.isDark
+    val infinite = rememberInfiniteTransition(label = "liquid_bubble_backdrop")
+    val drift by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 9000, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "liquid_bubble_drift"
+    )
+    val pulse by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "liquid_bubble_pulse"
+    )
+    val rise by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 18000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "liquid_bubble_rise"
+    )
+
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val width = size.width
+        val height = size.height
+        if (width <= 0f || height <= 0f) return@Canvas
+
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = if (isDark) {
+                    listOf(Color(0xFF0A2A1D), Color(0xFF061711), Color(0xFF03100B))
+                } else {
+                    listOf(Color(0xFFF4FFF7), Color(0xFFE7F7EC), Color(0xFFD9F2E0))
+                }
+            )
+        )
+
+        val blobs = listOf(
+            Triple(0.08f, 0.04f, 0.72f),
+            Triple(0.96f, 0.34f, 0.62f),
+            Triple(0.18f, 0.92f, 0.68f),
+            Triple(0.82f, 0.96f, 0.54f)
+        )
+        blobs.forEachIndexed { index, blob ->
+            val center = Offset(
+                x = width * blob.first + ((drift - 0.5f) * width * if (index % 2 == 0) 0.07f else -0.07f),
+                y = height * blob.second + ((pulse - 0.5f) * height * 0.035f)
+            )
+            val radius = width * blob.third * (0.96f + (0.07f * pulse))
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        PohTealAccent.copy(alpha = if (isDark) 0.30f else 0.22f),
+                        PohMint.copy(alpha = if (isDark) 0.14f else 0.16f),
+                        Color.Transparent
+                    ),
+                    center = center,
+                    radius = radius
+                ),
+                radius = radius,
+                center = center
+            )
+        }
+
+        val bubbles = listOf(
+            Triple(0.12f, 0.18f, 34f),
+            Triple(0.82f, 0.12f, 22f),
+            Triple(0.68f, 0.30f, 13f),
+            Triple(0.24f, 0.42f, 18f),
+            Triple(0.92f, 0.52f, 42f),
+            Triple(0.08f, 0.66f, 26f),
+            Triple(0.42f, 0.74f, 12f),
+            Triple(0.74f, 0.82f, 30f),
+            Triple(0.30f, 0.94f, 20f),
+            Triple(0.58f, 0.08f, 10f),
+            Triple(0.48f, 0.54f, 9f),
+            Triple(0.16f, 0.84f, 11f)
+        )
+        bubbles.forEachIndexed { index, bubble ->
+            val speed = 0.10f + ((index % 4) * 0.035f)
+            val wrappedY = ((bubble.second - (rise * speed)) % 1f + 1f) % 1f
+            val wobble = sin((rise * 6.28318f) + (index * 1.37f)) * 14.dp.toPx()
+            val center = Offset(
+                x = width * bubble.first + wobble,
+                y = height * wrappedY
+            )
+            val radius = bubble.third.dp.toPx() * (0.92f + (0.14f * pulse))
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = if (isDark) 0.20f else 0.52f),
+                        PohMint.copy(alpha = if (isDark) 0.16f else 0.22f),
+                        PohTealAccent.copy(alpha = if (isDark) 0.07f else 0.10f),
+                        Color.Transparent
+                    ),
+                    center = center,
+                    radius = radius
+                ),
+                radius = radius,
+                center = center
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = if (isDark) 0.34f else 0.72f),
+                radius = radius,
+                center = center,
+                style = Stroke(width = 1.dp.toPx())
+            )
+            drawCircle(
+                color = PohMint.copy(alpha = if (isDark) 0.28f else 0.42f),
+                radius = radius * 0.82f,
+                center = center,
+                style = Stroke(width = 0.7.dp.toPx())
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = if (isDark) 0.78f else 0.94f),
+                radius = radius * 0.15f,
+                center = Offset(
+                    center.x - radius * 0.36f,
+                    center.y - radius * 0.40f
+                )
+            )
+            drawArc(
+                color = Color.White.copy(alpha = if (isDark) 0.56f else 0.84f),
+                startAngle = 198f,
+                sweepAngle = 92f,
+                useCenter = false,
+                topLeft = Offset(center.x - radius * 0.86f, center.y - radius * 0.86f),
+                size = Size(radius * 1.72f, radius * 1.72f),
+                style = Stroke(width = 1.6.dp.toPx())
+            )
+        }
+    }
+}
 
 /**
  * Efficient scroll threshold detector backed by derivedStateOf (no per-pixel recomposition).
@@ -142,12 +407,12 @@ fun FixedGlassTopBar(
 ) {
     val springSpec = spring<Dp>(stiffness = Spring.StiffnessMediumLow)
     val outerHorizontal by animateDpAsState(
-        targetValue = if (isScrolled) 10.dp else 0.dp,
+        targetValue = if (isScrolled) 10.dp else 12.dp,
         animationSpec = springSpec,
         label = "topbar_outer_h"
     )
     val outerTop by animateDpAsState(
-        targetValue = if (isScrolled) 6.dp else 2.dp,
+        targetValue = if (isScrolled) 6.dp else 8.dp,
         animationSpec = springSpec,
         label = "topbar_outer_top"
     )
@@ -162,22 +427,22 @@ fun FixedGlassTopBar(
         label = "topbar_inner_v"
     )
     val cornerRadius by animateDpAsState(
-        targetValue = if (isScrolled) 22.dp else 0.dp,
+        targetValue = if (isScrolled) 30.dp else 28.dp,
         animationSpec = springSpec,
         label = "topbar_radius"
     )
     val elevation by animateDpAsState(
-        targetValue = if (isScrolled) 12.dp else 0.dp,
+        targetValue = if (isScrolled) 18.dp else 10.dp,
         animationSpec = tween(220),
         label = "topbar_elevation"
     )
     val containerColor by animateColorAsState(
-        targetValue = if (isScrolled) PohGlassNavFill else Color.Transparent,
+        targetValue = PohGlassNavFill,
         animationSpec = tween(220),
         label = "topbar_bg"
     )
     val borderAlpha by animateFloatAsState(
-        targetValue = if (isScrolled) 1f else 0f,
+        targetValue = 1f,
         animationSpec = tween(220),
         label = "topbar_border_alpha"
     )
@@ -215,7 +480,9 @@ fun FixedGlassTopBar(
             } else {
                 null
             },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .liquidBubbleSurface(cornerRadius)
         ) {
             Row(
                 modifier = Modifier
@@ -240,13 +507,25 @@ fun FixedGlassHeaderTitle(
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier) {
-        Text(
-            text = title,
-            style = if (isScrolled) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
-            color = PohTextPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        AnimatedContent(
+            targetState = title,
+            transitionSpec = {
+                (fadeIn(tween(260)) + slideInVertically(tween(340, easing = FastOutSlowInEasing)) { it / 2 } +
+                    scaleIn(initialScale = 0.96f, animationSpec = tween(340))) togetherWith
+                    (fadeOut(tween(160)) + slideOutVertically(tween(220)) { -it / 2 } +
+                        scaleOut(targetScale = 0.98f, animationSpec = tween(220))) using
+                    SizeTransform(clip = false)
+            },
+            label = "liquid_header_title"
+        ) { animatedTitle ->
+            Text(
+                text = animatedTitle,
+                style = if (isScrolled) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
+                color = PohTextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
         AnimatedVisibility(
             visible = !isScrolled && !subtitle.isNullOrBlank(),
             enter = fadeIn(tween(180)) + expandVertically(tween(200)),
@@ -287,12 +566,17 @@ fun Modifier.pressScaleFeedback(
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (isPressed) pressedScale else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        animationSpec = spring(
+            dampingRatio = 0.52f,
+            stiffness = Spring.StiffnessMedium
+        ),
         label = "press_scale"
     )
     return this.graphicsLayer {
-        scaleX = scale
-        scaleY = scale
+        val squash = (1f - scale).coerceIn(-0.04f, 0.12f)
+        scaleX = 1f - (squash * 0.72f)
+        scaleY = 1f - (squash * 1.28f)
+        translationY = squash * 18f
     }
 }
 
@@ -317,7 +601,7 @@ fun GlassPullToRefresh(
             PullToRefreshDefaults.Indicator(
                 state = state,
                 isRefreshing = isRefreshing,
-                containerColor = PohSurfaceElevated,
+                containerColor = PohGlassNavFill,
                 color = PohMint,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -348,10 +632,10 @@ fun GlassOverlayLoadingBar(
     ) {
         LinearProgressIndicator(
             color = PohMint,
-            trackColor = PohGlassFill,
+            trackColor = PohGlassInset,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(3.dp)
+                .height(5.dp)
                 .clip(RoundedCornerShape(50))
         )
     }
@@ -379,16 +663,17 @@ fun ThemeModeToggleButton(
         color = PohGlassFill,
         border = BorderStroke(1.dp, PohBorderGlass),
         modifier = modifier
-            .pressScaleFeedback(interactionSource, pressedScale = 0.92f)
+            .pressScaleFeedback(interactionSource, pressedScale = 0.90f)
             .size(buttonSize)
+            .liquidBubbleSurface(buttonSize / 2)
             .testTag(tag)
     ) {
         Box(contentAlignment = Alignment.Center) {
             AnimatedContent(
                 targetState = isDark,
                 transitionSpec = {
-                    (fadeIn(tween(180)) + scaleIn(initialScale = 0.78f, animationSpec = tween(180))) togetherWith
-                        (fadeOut(tween(140)) + scaleOut(targetScale = 0.78f, animationSpec = tween(140)))
+                    (fadeIn(tween(260)) + scaleIn(initialScale = 0.55f, animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow))) togetherWith
+                        (fadeOut(tween(160)) + scaleOut(targetScale = 0.55f, animationSpec = tween(160)))
                 },
                 label = "theme_mode_icon_swap"
             ) { dark ->
@@ -396,7 +681,9 @@ fun ThemeModeToggleButton(
                     imageVector = if (dark) PohIcons.Sun else PohIcons.Moon,
                     contentDescription = if (dark) "Ganti ke mode terang" else "Ganti ke mode gelap",
                     tint = if (dark) PohWarning else PohMint,
-                    modifier = Modifier.size(iconSize)
+                    modifier = Modifier
+                        .size(iconSize)
+                        .rotate(if (dark) 18f else -18f)
                 )
             }
         }
@@ -408,53 +695,12 @@ fun DarkGlassBackdrop(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    val isDark = PohThemeState.isDark
-    val bgColor = PohCharcoalBg
-    val glow1 = if (isDark) PohTealPrimary.copy(alpha = 0.24f) else PohTealPrimary.copy(alpha = 0.12f)
-    val glow2 = if (isDark) PohMint.copy(alpha = 0.10f) else Color(0xFF5EEAD4).copy(alpha = 0.22f)
-    val glow3 = if (isDark) PohTealAccent.copy(alpha = 0.12f) else PohTealAccent.copy(alpha = 0.09f)
-
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(bgColor)
-            .drawBehind {
-                if (size.width <= 0f || size.height <= 0f) return@drawBehind
-                val radius1 = (size.width * 0.85f).coerceAtLeast(1f)
-                val radius2 = (size.width * 0.72f).coerceAtLeast(1f)
-                val radius3 = (size.width * 0.75f).coerceAtLeast(1f)
-                // Ambient top-left emerald glow
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(glow1, Color.Transparent),
-                        center = Offset(size.width * 0.12f, size.height * 0.06f),
-                        radius = radius1
-                    ),
-                    radius = radius1,
-                    center = Offset(size.width * 0.12f, size.height * 0.06f)
-                )
-                // Ambient right-center subtle mint aurora
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(glow2, Color.Transparent),
-                        center = Offset(size.width * 0.92f, size.height * 0.42f),
-                        radius = radius2
-                    ),
-                    radius = radius2,
-                    center = Offset(size.width * 0.92f, size.height * 0.42f)
-                )
-                // Ambient bottom-left deep teal glow
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(glow3, Color.Transparent),
-                        center = Offset(size.width * 0.25f, size.height * 0.92f),
-                        radius = radius3
-                    ),
-                    radius = radius3,
-                    center = Offset(size.width * 0.25f, size.height * 0.92f)
-                )
-            }
+            .background(PohCharcoalBg)
     ) {
+        LiquidBubbleBackdropLayer()
         content()
     }
 }
@@ -498,6 +744,7 @@ fun GlassCard(
     val bgBrush = Brush.linearGradient(
         colors = listOf(
             PohCardGradientTop,
+            PohGlassFill,
             PohCardGradientBottom
         )
     )
@@ -506,10 +753,18 @@ fun GlassCard(
         val interactionSource = remember { MutableInteractionSource() }
         Column(
             modifier = modifier
-                .pressScaleFeedback(interactionSource, pressedScale = 0.985f)
+                .liquidEntrance()
+                .pressScaleFeedback(interactionSource, pressedScale = 0.982f)
+                .shadow(
+                    elevation = 18.dp,
+                    shape = shape,
+                    ambientColor = PohTealAccent.copy(alpha = 0.42f),
+                    spotColor = PohTealAccent.copy(alpha = 0.52f)
+                )
                 .clip(shape)
                 .background(bgBrush)
-                .border(width = 1.dp, brush = borderBrush, shape = shape)
+                .liquidBubbleSurface(cornerRadius)
+                .border(width = 1.25.dp, brush = borderBrush, shape = shape)
                 .clickable(
                     interactionSource = interactionSource,
                     indication = androidx.compose.material3.ripple(color = PohMint.copy(alpha = 0.22f)),
@@ -521,9 +776,17 @@ fun GlassCard(
     } else {
         Column(
             modifier = modifier
+                .liquidEntrance()
+                .shadow(
+                    elevation = 16.dp,
+                    shape = shape,
+                    ambientColor = PohTealAccent.copy(alpha = 0.36f),
+                    spotColor = PohTealAccent.copy(alpha = 0.46f)
+                )
                 .clip(shape)
                 .background(bgBrush)
-                .border(width = 1.dp, brush = borderBrush, shape = shape)
+                .liquidBubbleSurface(cornerRadius)
+                .border(width = 1.25.dp, brush = borderBrush, shape = shape)
                 .padding(contentPadding),
             content = content
         )
@@ -541,8 +804,17 @@ fun GlassInnerBox(
     Column(
         modifier = modifier
             .clip(shape)
-            .background(PohGlassInset)
-            .border(1.dp, PohBorderSubtle, shape)
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        PohGlassFillLight,
+                        PohGlassInset,
+                        PohTealPrimary.copy(alpha = 0.14f)
+                    )
+                )
+            )
+            .liquidBubbleSurface(cornerRadius)
+            .border(1.dp, PohBorderGlass, shape)
             .padding(contentPadding),
         content = content
     )
@@ -556,15 +828,33 @@ fun StatusPill(
     icon: ImageVector? = null,
     modifier: Modifier = Modifier
 ) {
-    val animatedColor by animateColorAsState(targetValue = color, animationSpec = tween(180), label = "pill_fg")
-    val animatedBg by animateColorAsState(targetValue = backgroundColor, animationSpec = tween(180), label = "pill_bg")
+    val animatedColor by animateColorAsState(
+        targetValue = color,
+        animationSpec = tween(320, easing = FastOutSlowInEasing),
+        label = "pill_fg"
+    )
+    val animatedBg by animateColorAsState(
+        targetValue = backgroundColor,
+        animationSpec = tween(320, easing = FastOutSlowInEasing),
+        label = "pill_bg"
+    )
 
     Row(
         modifier = modifier
+            .shadow(8.dp, RoundedCornerShape(50), ambientColor = animatedColor, spotColor = animatedColor)
             .clip(RoundedCornerShape(50))
-            .background(animatedBg)
-            .border(1.dp, animatedColor.copy(alpha = 0.35f), RoundedCornerShape(50))
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (PohThemeState.isDark) 0.16f else 0.46f),
+                        animatedBg,
+                        PohTealPrimary.copy(alpha = 0.14f)
+                    )
+                )
+            )
+            .liquidBubbleSurface(50.dp)
+            .border(1.dp, animatedColor.copy(alpha = 0.48f), RoundedCornerShape(50))
+            .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
@@ -576,13 +866,23 @@ fun StatusPill(
                 modifier = Modifier.size(12.dp)
             )
         }
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelMedium,
-            color = animatedColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        AnimatedContent(
+            targetState = text,
+            transitionSpec = {
+                (fadeIn(tween(220)) + slideInVertically(tween(280)) { it / 2 }) togetherWith
+                    (fadeOut(tween(140)) + slideOutVertically(tween(180)) { -it / 2 }) using
+                    SizeTransform(clip = false)
+            },
+            label = "liquid_status_pill_text"
+        ) { animatedText ->
+            Text(
+                text = animatedText,
+                style = MaterialTheme.typography.labelMedium,
+                color = animatedColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -594,14 +894,47 @@ fun GlassIconBadge(
     size: Dp = 40.dp,
     iconSize: Dp = 20.dp
 ) {
-    val animatedTint by animateColorAsState(targetValue = tint, animationSpec = tween(180), label = "badge_tint")
-    val animatedBg by animateColorAsState(targetValue = bgColor, animationSpec = tween(180), label = "badge_bg")
+    val animatedTint by animateColorAsState(
+        targetValue = tint,
+        animationSpec = tween(320, easing = FastOutSlowInEasing),
+        label = "badge_tint"
+    )
+    val animatedBg by animateColorAsState(
+        targetValue = bgColor,
+        animationSpec = tween(320, easing = FastOutSlowInEasing),
+        label = "badge_bg"
+    )
+    val entrance = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        entrance.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMediumLow)
+        )
+    }
     Box(
         modifier = Modifier
             .size(size)
-            .clip(RoundedCornerShape(14.dp))
-            .background(animatedBg)
-            .border(1.dp, animatedTint.copy(alpha = 0.28f), RoundedCornerShape(14.dp)),
+            .graphicsLayer {
+                val value = entrance.value
+                alpha = value.coerceIn(0f, 1f)
+                scaleX = 0.72f + (0.28f * value)
+                scaleY = 0.72f + (0.28f * value)
+                translationY = (1f - value.coerceIn(0f, 1f)) * 10f
+            }
+            .shadow(12.dp, CircleShape, ambientColor = animatedTint, spotColor = animatedTint)
+            .clip(CircleShape)
+            .background(
+                Brush.radialGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (PohThemeState.isDark) 0.34f else 0.72f),
+                        animatedBg,
+                        PohTealPrimary.copy(alpha = 0.24f),
+                        PohGlassInset
+                    )
+                )
+            )
+            .liquidBubbleSurface(size / 2)
+            .border(1.dp, animatedTint.copy(alpha = 0.48f), CircleShape),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -621,7 +954,20 @@ fun GlassSearchBar(
     modifier: Modifier = Modifier,
     tag: String = "search_input"
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
+    val fieldScale by animateFloatAsState(
+        targetValue = if (isFocused) 1.015f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
+        label = "liquid_search_focus_scale"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (isFocused) PohMint else PohBorderGlass,
+        animationSpec = tween(260, easing = FastOutSlowInEasing),
+        label = "liquid_search_border"
+    )
     OutlinedTextField(
+        interactionSource = interactionSource,
         value = query,
         onValueChange = onQueryChange,
         placeholder = {
@@ -660,10 +1006,10 @@ fun GlassSearchBar(
             }
         },
         singleLine = true,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(50),
         colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = PohTealAccent,
-            unfocusedBorderColor = PohBorderGlass,
+            focusedBorderColor = borderColor,
+            unfocusedBorderColor = borderColor,
             focusedContainerColor = PohInputBgFocused,
             unfocusedContainerColor = PohInputBgUnfocused,
             focusedTextColor = PohTextPrimary,
@@ -673,6 +1019,13 @@ fun GlassSearchBar(
         textStyle = MaterialTheme.typography.bodyMedium,
         modifier = modifier
             .fillMaxWidth()
+            .scale(fieldScale)
+            .shadow(
+                elevation = if (isFocused) 16.dp else 7.dp,
+                shape = RoundedCornerShape(50),
+                ambientColor = PohTealAccent.copy(alpha = 0.42f),
+                spotColor = PohTealAccent.copy(alpha = 0.52f)
+            )
             .testTag(tag)
     )
 }
@@ -693,8 +1046,16 @@ fun GlassTextField(
     tag: String = ""
 ) {
     val hasError = !errorText.isNullOrBlank()
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
+    val fieldScale by animateFloatAsState(
+        targetValue = if (isFocused) 1.012f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
+        label = "liquid_field_focus_scale"
+    )
     Column(modifier = modifier) {
         OutlinedTextField(
+            interactionSource = interactionSource,
             value = value,
             onValueChange = onValueChange,
             isError = hasError,
@@ -730,7 +1091,7 @@ fun GlassTextField(
             singleLine = singleLine,
             minLines = minLines,
             keyboardOptions = keyboardOptions,
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(28.dp),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = if (hasError) PohDanger else PohMint,
                 unfocusedBorderColor = if (hasError) PohDanger.copy(alpha = 0.78f) else PohBorderGlass,
@@ -749,9 +1110,31 @@ fun GlassTextField(
             textStyle = MaterialTheme.typography.bodyMedium,
             modifier = Modifier
                 .fillMaxWidth()
+                .scale(fieldScale)
+                .shadow(
+                    elevation = if (isFocused) 16.dp else 7.dp,
+                    shape = RoundedCornerShape(28.dp),
+                    ambientColor = PohTealAccent.copy(alpha = 0.38f),
+                    spotColor = PohTealAccent.copy(alpha = 0.48f)
+                )
                 .then(if (tag.isNotEmpty()) Modifier.testTag(tag) else Modifier)
         )
-        if (hasError) {
+        AnimatedVisibility(
+            visible = hasError,
+            enter = fadeIn(tween(220)) + expandVertically(tween(280, easing = FastOutSlowInEasing)),
+            exit = fadeOut(tween(140)) + shrinkVertically(tween(180))
+        ) {
+            Column {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = errorText.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PohDanger,
+                    modifier = Modifier.padding(start = 6.dp)
+                )
+            }
+        }
+        if (false) {
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = errorText.orEmpty(),
@@ -778,18 +1161,25 @@ fun GlassSwitch(
     modifier: Modifier = Modifier,
     tag: String = ""
 ) {
+    val scale by animateFloatAsState(
+        targetValue = if (checked) 1.06f else 1f,
+        animationSpec = spring(dampingRatio = 0.52f, stiffness = Spring.StiffnessMediumLow),
+        label = "liquid_switch_scale"
+    )
     Switch(
         checked = checked,
         onCheckedChange = onCheckedChange,
         colors = SwitchDefaults.colors(
-            checkedThumbColor = PohCharcoalDeep,
-            checkedTrackColor = PohMint,
-            checkedBorderColor = PohMint,
+            checkedThumbColor = Color.White,
+            checkedTrackColor = PohTealAccent.copy(alpha = 0.72f),
+            checkedBorderColor = PohMint.copy(alpha = 0.82f),
             uncheckedThumbColor = PohTextSecondary,
             uncheckedTrackColor = PohSwitchOffTrack,
             uncheckedBorderColor = PohBorderGlass
         ),
-        modifier = modifier.then(if (tag.isNotEmpty()) Modifier.testTag(tag) else Modifier)
+        modifier = modifier
+            .scale(scale)
+            .then(if (tag.isNotEmpty()) Modifier.testTag(tag) else Modifier)
     )
 }
 
@@ -805,37 +1195,85 @@ fun GlassPrimaryButton(
     tag: String = ""
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val animatedContainer by animateColorAsState(
+        targetValue = if (enabled) containerColor else PohGlassFillLight,
+        animationSpec = tween(300, easing = FastOutSlowInEasing),
+        label = "liquid_primary_container"
+    )
     Button(
         onClick = onClick,
         enabled = enabled,
         interactionSource = interactionSource,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(50),
         colors = ButtonDefaults.buttonColors(
-            containerColor = containerColor,
-            contentColor = contentColor,
-            disabledContainerColor = PohGlassFillLight,
+            containerColor = Color.Transparent,
+            contentColor = if (enabled) contentColor else PohTextMuted,
+            disabledContainerColor = Color.Transparent,
             disabledContentColor = PohTextMuted
         ),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
         modifier = modifier
-            .pressScaleFeedback(interactionSource)
-            .height(48.dp)
+            .pressScaleFeedback(interactionSource, pressedScale = 0.965f)
+            .height(52.dp)
+            .shadow(
+                elevation = if (enabled) 16.dp else 4.dp,
+                shape = RoundedCornerShape(50),
+                ambientColor = animatedContainer.copy(alpha = 0.58f),
+                spotColor = animatedContainer.copy(alpha = 0.68f)
+            )
+            .clip(RoundedCornerShape(50))
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (enabled) 0.34f else 0.10f),
+                        animatedContainer.copy(alpha = if (enabled) 0.82f else 0.62f),
+                        PohTealAccent.copy(alpha = if (enabled) 0.72f else 0.28f),
+                        animatedContainer.copy(alpha = if (enabled) 0.92f else 0.62f)
+                    )
+                )
+            )
+            .liquidBubbleSurface(50.dp)
+            .border(
+                width = 1.dp,
+                brush = Brush.linearGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.72f),
+                        PohMint.copy(alpha = 0.58f),
+                        PohTealAccent.copy(alpha = 0.42f)
+                    )
+                ),
+                shape = RoundedCornerShape(50)
+            )
             .then(if (tag.isNotEmpty()) Modifier.testTag(tag) else Modifier)
     ) {
-        if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
+        AnimatedContent(
+            targetState = text,
+            transitionSpec = {
+                (fadeIn(tween(220)) + slideInVertically(tween(280)) { it / 2 } +
+                    scaleIn(initialScale = 0.92f, animationSpec = tween(280))) togetherWith
+                    (fadeOut(tween(140)) + slideOutVertically(tween(180)) { -it / 2 } +
+                        scaleOut(targetScale = 0.94f, animationSpec = tween(180))) using
+                    SizeTransform(clip = false)
+            },
+            label = "liquid_primary_button_text"
+        ) { animatedText ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (icon != null) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
+                Text(
+                    text = animatedText,
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }
 
@@ -850,38 +1288,82 @@ fun GlassOutlinedButton(
     tag: String = ""
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val animatedTint by animateColorAsState(
+        targetValue = tint,
+        animationSpec = tween(300, easing = FastOutSlowInEasing),
+        label = "liquid_outlined_tint"
+    )
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
         interactionSource = interactionSource,
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, tint.copy(alpha = if (enabled) 0.45f else 0.20f)),
-        colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = tint.copy(alpha = 0.08f),
-            contentColor = tint
+        shape = RoundedCornerShape(50),
+        border = BorderStroke(
+            1.dp,
+            Brush.linearGradient(
+                listOf(
+                    Color.White.copy(alpha = if (enabled) 0.58f else 0.22f),
+                    animatedTint.copy(alpha = if (enabled) 0.62f else 0.24f),
+                    PohTealAccent.copy(alpha = if (enabled) 0.42f else 0.18f)
+                )
+            )
         ),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = Color.Transparent,
+            contentColor = animatedTint,
+            disabledContentColor = PohTextMuted
+        ),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         modifier = modifier
-            .pressScaleFeedback(interactionSource)
-            .height(48.dp)
+            .pressScaleFeedback(interactionSource, pressedScale = 0.965f)
+            .height(52.dp)
+            .shadow(
+                elevation = if (enabled) 12.dp else 3.dp,
+                shape = RoundedCornerShape(50),
+                ambientColor = animatedTint.copy(alpha = 0.42f),
+                spotColor = animatedTint.copy(alpha = 0.52f)
+            )
+            .clip(RoundedCornerShape(50))
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (PohThemeState.isDark) 0.14f else 0.44f),
+                        animatedTint.copy(alpha = if (enabled) 0.16f else 0.07f),
+                        PohTealPrimary.copy(alpha = if (enabled) 0.18f else 0.08f)
+                    )
+                )
+            )
+            .liquidBubbleSurface(50.dp)
             .then(if (tag.isNotEmpty()) Modifier.testTag(tag) else Modifier)
     ) {
-        if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = tint,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
+        AnimatedContent(
+            targetState = text,
+            transitionSpec = {
+                (fadeIn(tween(220)) + slideInVertically(tween(280)) { it / 2 }) togetherWith
+                    (fadeOut(tween(140)) + slideOutVertically(tween(180)) { -it / 2 }) using
+                    SizeTransform(clip = false)
+            },
+            label = "liquid_outlined_button_text"
+        ) { animatedText ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (icon != null) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = animatedTint,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
+                Text(
+                    text = animatedText,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = animatedTint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelLarge,
-            color = tint,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }
 
@@ -892,52 +1374,129 @@ fun GlassSegmentedControl(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Row(
+    if (options.isEmpty()) return
+    val safeSelectedIndex = selectedIndex.coerceIn(0, options.lastIndex)
+
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(PohGlassInset)
-            .border(1.dp, PohBorderGlass, RoundedCornerShape(16.dp))
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        options.forEachIndexed { index, label ->
-            val selected = index == selectedIndex
-            val bgColor by animateColorAsState(
-                targetValue = if (selected) PohTealPrimary else Color.Transparent,
-                animationSpec = tween(180),
-                label = "seg_bg"
+            .height(56.dp)
+            .shadow(
+                elevation = 14.dp,
+                shape = RoundedCornerShape(50),
+                ambientColor = PohTealAccent.copy(alpha = 0.42f),
+                spotColor = PohTealAccent.copy(alpha = 0.52f)
             )
-            val borderColor by animateColorAsState(
-                targetValue = if (selected) PohMint.copy(alpha = 0.45f) else Color.Transparent,
-                animationSpec = tween(180),
-                label = "seg_border"
-            )
-            val textColor by animateColorAsState(
-                targetValue = if (selected) PohOnAccent else PohTextSecondary,
-                animationSpec = tween(180),
-                label = "seg_text"
-            )
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(42.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(bgColor)
-                    .border(if (selected) 1.dp else 0.dp, borderColor, RoundedCornerShape(12.dp))
-                    .clickable { onSelect(index) }
-                    .padding(horizontal = 6.dp)
-                    .testTag("segment_${label.lowercase().replace(" ", "_")}"),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = textColor,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+            .clip(RoundedCornerShape(50))
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        PohGlassFillLight,
+                        PohGlassInset,
+                        PohTealPrimary.copy(alpha = 0.16f)
+                    )
                 )
+            )
+            .liquidBubbleSurface(50.dp)
+            .border(1.dp, PohBorderGlass, RoundedCornerShape(50))
+            .padding(4.dp)
+    ) {
+        val segmentWidth = maxWidth / options.size
+        val lensOffset by animateDpAsState(
+            targetValue = segmentWidth * safeSelectedIndex,
+            animationSpec = spring(
+                dampingRatio = 0.58f,
+                stiffness = Spring.StiffnessMediumLow
+            ),
+            label = "liquid_segment_lens_offset"
+        )
+        val lensScale = remember { Animatable(1f) }
+        LaunchedEffect(safeSelectedIndex) {
+            lensScale.snapTo(0.90f)
+            lensScale.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(dampingRatio = 0.48f, stiffness = Spring.StiffnessMediumLow)
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .offset(x = lensOffset, y = (-3).dp)
+                .width(segmentWidth)
+                .height(54.dp)
+                .graphicsLayer {
+                    scaleX = lensScale.value
+                    scaleY = 1.04f
+                }
+                .shadow(
+                    elevation = 16.dp,
+                    shape = RoundedCornerShape(50),
+                    ambientColor = PohTealAccent.copy(alpha = 0.58f),
+                    spotColor = PohTealAccent.copy(alpha = 0.68f)
+                )
+                .clip(RoundedCornerShape(50))
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (PohThemeState.isDark) 0.30f else 0.62f),
+                            PohMint.copy(alpha = 0.34f),
+                            PohTealAccent.copy(alpha = 0.46f),
+                            PohTealPrimary.copy(alpha = 0.58f)
+                        )
+                    )
+                )
+                .liquidBubbleSurface(50.dp)
+                .border(
+                    width = 1.25.dp,
+                    brush = Brush.linearGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.86f),
+                            PohMint.copy(alpha = 0.72f),
+                            Color(0xFFFF6482).copy(alpha = 0.30f),
+                            PohTealAccent.copy(alpha = 0.62f)
+                        )
+                    ),
+                    shape = RoundedCornerShape(50)
+                )
+        )
+
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.spacedBy(0.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            options.forEachIndexed { index, label ->
+                val selected = index == safeSelectedIndex
+                val textColor by animateColorAsState(
+                    targetValue = if (selected) Color.White else PohTextSecondary,
+                    animationSpec = tween(260, easing = FastOutSlowInEasing),
+                    label = "liquid_segment_text"
+                )
+                val itemScale by animateFloatAsState(
+                    targetValue = if (selected) 1.06f else 1f,
+                    animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
+                    label = "liquid_segment_item_scale"
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(50))
+                        .clickable { onSelect(index) }
+                        .padding(horizontal = 6.dp)
+                        .testTag("segment_${label.lowercase().replace(" ", "_")}"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = textColor,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.scale(itemScale)
+                    )
+                }
             }
         }
     }
@@ -969,8 +1528,9 @@ fun SubScreenTopBar(
             color = PohGlassFill,
             border = BorderStroke(1.dp, PohBorderGlass),
             modifier = Modifier
-                .pressScaleFeedback(backInteraction, pressedScale = 0.94f)
+                .pressScaleFeedback(backInteraction, pressedScale = 0.90f)
                 .size(backBtnSize)
+                .liquidBubbleSurface(backBtnSize / 2)
                 .testTag("back_button")
         ) {
             Box(contentAlignment = Alignment.Center) {
@@ -1019,6 +1579,16 @@ fun GlassEmptyState(
     subtitle: String,
     modifier: Modifier = Modifier
 ) {
+    val infinite = rememberInfiniteTransition(label = "liquid_empty_float")
+    val floatOffset by infinite.animateFloat(
+        initialValue = -5f,
+        targetValue = 5f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "liquid_empty_float_offset"
+    )
     GlassCard(
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(28.dp)
@@ -1027,13 +1597,21 @@ fun GlassEmptyState(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            GlassIconBadge(
-                icon = icon,
-                tint = PohMint,
-                bgColor = PohTealPrimary.copy(alpha = 0.2f),
-                size = 56.dp,
-                iconSize = 26.dp
-            )
+            Box(
+                modifier = Modifier.graphicsLayer {
+                    translationY = floatOffset
+                    scaleX = 1f + (floatOffset / 220f)
+                    scaleY = 1f - (floatOffset / 260f)
+                }
+            ) {
+                GlassIconBadge(
+                    icon = icon,
+                    tint = PohMint,
+                    bgColor = PohTealPrimary.copy(alpha = 0.2f),
+                    size = 56.dp,
+                    iconSize = 26.dp
+                )
+            }
             Spacer(modifier = Modifier.height(14.dp))
             Text(
                 text = title,

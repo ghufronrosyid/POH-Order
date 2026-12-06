@@ -628,7 +628,7 @@ private fun PasswordInputField(
         singleLine = true,
         visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(26.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = PohMint,
             unfocusedBorderColor = PohBorderGlass,

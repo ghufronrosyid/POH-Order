@@ -120,10 +120,10 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
 
-private val LiquidViolet = Color(0xFF0A84FF)
-private val LiquidBlue = Color(0xFF409CFF)
-private val LiquidCyan = Color(0xFF64D2FF)
-private val LiquidTeal = Color(0xFF5AC8FA)
+private val LiquidViolet = Color(0xFF16A34A)
+private val LiquidBlue = Color(0xFF22C55E)
+private val LiquidCyan = Color(0xFF86EFAC)
+private val LiquidTeal = Color(0xFF4ADE80)
 private val LiquidPink = Color(0xFFFF6482)
 
 private const val LiquidLensShaderSource = """
@@ -542,12 +542,12 @@ fun LoginScreen(
                     val liquidFieldShape = RoundedCornerShape((16f + (14f * liquidProgress)).dp)
                     val liquidFocusedContainer = lerp(
                         PohInputBgFocused,
-                        if (PohThemeState.isDark) Color(0xC72A2452) else Color(0xF2FFFFFF),
+                        if (PohThemeState.isDark) Color(0xC7144A32) else Color(0xF2FFFFFF),
                         liquidProgress
                     )
                     val liquidUnfocusedContainer = lerp(
                         PohInputBgUnfocused,
-                        if (PohThemeState.isDark) Color(0x9E211D42) else Color(0xD9EEF4FF),
+                        if (PohThemeState.isDark) Color(0x9E123D2A) else Color(0xD9E7F7EC),
                         liquidProgress
                     )
                     val liquidUnfocusedBorder = lerp(

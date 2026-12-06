@@ -333,7 +333,7 @@ fun PengaturanScreen(
                                 openTime = o
                                 closeTime = c
                             },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(20.dp),
                             color = chipBg,
                             border = BorderStroke(1.dp, chipBorder)
                         ) {
@@ -1105,8 +1105,8 @@ private fun BillingInvoiceCard(
                                                 modifier = Modifier
                                                     .size(180.dp)
                                                     .align(Alignment.CenterHorizontally)
-                                                    .clip(RoundedCornerShape(12.dp))
-                                                    .border(1.dp, PohBorderGlass, RoundedCornerShape(12.dp))
+                                                    .clip(RoundedCornerShape(20.dp))
+                                                    .border(1.dp, PohBorderGlass, RoundedCornerShape(20.dp))
                                                     .clickable { onZoomImage(method.label, methodImg) }
                                             )
                                             Box(
@@ -1217,8 +1217,8 @@ private fun BillingInvoiceCard(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(50.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .border(1.dp, PohBorderGlass, RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(18.dp))
+                            .border(1.dp, PohBorderGlass, RoundedCornerShape(18.dp))
                             .clickable { onZoomProof(proofFullUrl) }
                     )
                     Column(modifier = Modifier.weight(1f)) {
@@ -1233,7 +1233,7 @@ private fun BillingInvoiceCard(
                                 }
                                 Surface(
                                     onClick = onRefresh,
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(18.dp),
                                     color = PohInfoBg
                                 ) {
                                     Text(

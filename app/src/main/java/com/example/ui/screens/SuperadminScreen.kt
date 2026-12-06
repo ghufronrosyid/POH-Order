@@ -3,8 +3,23 @@ package com.example.ui.screens
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
@@ -14,6 +29,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -22,6 +38,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -41,6 +58,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,7 +66,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -87,6 +109,7 @@ import com.example.ui.theme.PohBorderSubtle
 import com.example.ui.theme.PohCharcoalBg
 import com.example.ui.theme.PohDanger
 import com.example.ui.theme.PohGlassFill
+import com.example.ui.theme.PohGlassFillLight
 import com.example.ui.theme.PohGlassNavFill
 import com.example.ui.theme.PohGlassDialog
 import com.example.ui.theme.PohInputBgFocused
@@ -101,6 +124,8 @@ import com.example.ui.theme.PohWarning
 import com.example.ui.theme.StatusPill
 import com.example.ui.theme.ThemeModeToggleButton
 import com.example.ui.theme.formatRupiah
+import com.example.ui.theme.liquidBubbleSurface
+import com.example.ui.theme.liquidEntrance
 import com.example.viewmodel.PohAdminUiState
 
 private data class SuperadminConfirmAction(
@@ -161,9 +186,28 @@ fun SuperadminScreen(
                     AnimatedContent(
                         targetState = state.superadminTab,
                         transitionSpec = {
-                            (fadeIn() + slideInVertically { it / 32 }) togetherWith fadeOut()
+                            val direction = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                            (fadeIn(tween(380, easing = FastOutSlowInEasing)) +
+                                slideInHorizontally(tween(520, easing = FastOutSlowInEasing)) {
+                                    direction * it / 5
+                                } +
+                                slideInVertically(tween(520, easing = FastOutSlowInEasing)) { it / 28 } +
+                                scaleIn(
+                                    initialScale = 0.94f,
+                                    animationSpec = spring(
+                                        dampingRatio = 0.64f,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
+                                )) togetherWith
+                                (fadeOut(tween(240)) +
+                                    slideOutHorizontally(tween(360, easing = FastOutSlowInEasing)) {
+                                        -direction * it / 7
+                                    } +
+                                    slideOutVertically(tween(360)) { -it / 36 } +
+                                    scaleOut(targetScale = 0.97f, animationSpec = tween(320))) using
+                                SizeTransform(clip = false)
                         },
-                        label = "superadmin_tab_transition",
+                        label = "liquid_superadmin_tab_transition",
                         modifier = Modifier.fillMaxSize()
                     ) { tab ->
                         when (tab) {
@@ -258,7 +302,27 @@ private fun SuperadminHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .liquidEntrance()
+            .shadow(
+                elevation = 18.dp,
+                shape = RoundedCornerShape(50),
+                ambientColor = PohTealAccent.copy(alpha = 0.46f),
+                spotColor = PohTealAccent.copy(alpha = 0.56f)
+            )
+            .clip(RoundedCornerShape(50))
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        PohGlassFillLight,
+                        PohGlassNavFill,
+                        PohTealPrimary.copy(alpha = 0.18f)
+                    )
+                )
+            )
+            .liquidBubbleSurface(50.dp)
+            .border(1.25.dp, PohBorderGlass, RoundedCornerShape(50))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -299,6 +363,7 @@ private fun SuperadminHeader(
             border = BorderStroke(1.dp, PohBorderGlass),
             modifier = Modifier
                 .size(42.dp)
+                .liquidBubbleSurface(21.dp)
                 .testTag("superadmin_refresh_button")
         ) {
             Box(contentAlignment = Alignment.Center) {
@@ -333,88 +398,177 @@ private fun SuperadminBottomNav(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(50),
         color = PohGlassNavFill,
-        shadowElevation = 14.dp,
-        border = BorderStroke(1.dp, PohMint.copy(alpha = 0.28f)),
+        shadowElevation = 22.dp,
+        border = BorderStroke(
+            1.25.dp,
+            Brush.linearGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.72f),
+                    PohMint.copy(alpha = 0.58f),
+                    PohTealAccent.copy(alpha = 0.34f),
+                    PohBorderSubtle
+                )
+            )
+        ),
         modifier = modifier
             .fillMaxWidth()
             .widthIn(max = 560.dp)
+            .liquidEntrance()
+            .liquidBubbleSurface(50.dp)
     ) {
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 6.dp, vertical = 6.dp)
         ) {
-            SuperadminTab.entries.forEach { tab ->
-                val selected = tab == state.superadminTab
-                val badgeCount = when (tab) {
-                    SuperadminTab.LEADS -> state.superadminLeads.count { it.status == "BARU" }
-                    SuperadminTab.LAINNYA -> state.superadminUnreadNotifications
-                    else -> 0
-                }
-                val tint = if (selected) PohMint else PohTextMuted
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(54.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(
-                            if (selected) PohTealPrimary.copy(alpha = 0.30f)
-                            else Color.Transparent
-                        )
-                        .border(
-                            width = if (selected) 1.dp else 0.dp,
-                            color = if (selected) PohMint.copy(alpha = 0.45f) else Color.Transparent,
-                            shape = RoundedCornerShape(22.dp)
-                        )
-                        .clickable { onSelectTab(tab) }
-                        .testTag("superadmin_nav_${tab.name.lowercase()}"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Box {
-                            Icon(
-                                imageVector = superadminTabIcon(tab),
-                                contentDescription = tab.label,
-                                tint = tint,
-                                modifier = Modifier.size(20.dp)
+            val segmentWidth = maxWidth / SuperadminTab.entries.size
+            val lensOffset by animateDpAsState(
+                targetValue = segmentWidth * state.superadminTab.ordinal,
+                animationSpec = spring(
+                    dampingRatio = 0.58f,
+                    stiffness = Spring.StiffnessMediumLow
+                ),
+                label = "liquid_superadmin_nav_lens_offset"
+            )
+            val lensScale = remember { Animatable(1f) }
+            LaunchedEffect(state.superadminTab) {
+                lensScale.snapTo(0.90f)
+                lensScale.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(
+                        dampingRatio = 0.48f,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .offset(x = lensOffset, y = (-5).dp)
+                    .width(segmentWidth)
+                    .height(64.dp)
+                    .graphicsLayer {
+                        scaleX = lensScale.value
+                        scaleY = 1.05f
+                    }
+                    .shadow(
+                        elevation = 18.dp,
+                        shape = RoundedCornerShape(50),
+                        ambientColor = PohTealAccent.copy(alpha = 0.58f),
+                        spotColor = PohTealAccent.copy(alpha = 0.68f)
+                    )
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.30f),
+                                PohMint.copy(alpha = 0.34f),
+                                PohTealAccent.copy(alpha = 0.46f),
+                                PohTealPrimary.copy(alpha = 0.58f)
                             )
-                            if (badgeCount > 0) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .size(16.dp)
-                                        .clip(CircleShape)
-                                        .background(PohDanger)
-                                        .border(1.5.dp, PohCharcoalBg, CircleShape),
-                                    contentAlignment = Alignment.Center
+                        )
+                    )
+                    .liquidBubbleSurface(50.dp)
+                    .border(
+                        width = 1.25.dp,
+                        brush = Brush.linearGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.88f),
+                                PohMint.copy(alpha = 0.72f),
+                                Color(0xFFFF6482).copy(alpha = 0.30f),
+                                PohTealAccent.copy(alpha = 0.64f)
+                            )
+                        ),
+                        shape = RoundedCornerShape(50)
+                    )
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SuperadminTab.entries.forEach { tab ->
+                    val selected = tab == state.superadminTab
+                    val badgeCount = when (tab) {
+                        SuperadminTab.LEADS -> state.superadminLeads.count { it.status == "BARU" }
+                        SuperadminTab.LAINNYA -> state.superadminUnreadNotifications
+                        else -> 0
+                    }
+                    val tint by animateColorAsState(
+                        targetValue = if (selected) Color.White else PohTextMuted,
+                        animationSpec = tween(300, easing = FastOutSlowInEasing),
+                        label = "liquid_superadmin_nav_tint"
+                    )
+                    val itemScale by animateFloatAsState(
+                        targetValue = if (selected) 1.10f else 1f,
+                        animationSpec = spring(
+                            dampingRatio = 0.52f,
+                            stiffness = Spring.StiffnessMediumLow
+                        ),
+                        label = "liquid_superadmin_nav_item_scale"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(54.dp)
+                            .clip(RoundedCornerShape(50))
+                            .clickable { onSelectTab(tab) }
+                            .testTag("superadmin_nav_${tab.name.lowercase()}"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier.scale(itemScale)
+                        ) {
+                            Box {
+                                Icon(
+                                    imageVector = superadminTabIcon(tab),
+                                    contentDescription = tab.label,
+                                    tint = tint,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = badgeCount > 0,
+                                    enter = fadeIn(tween(220)) + scaleIn(
+                                        initialScale = 0.4f,
+                                        animationSpec = spring(dampingRatio = 0.48f, stiffness = Spring.StiffnessMediumLow)
+                                    ),
+                                    exit = fadeOut(tween(160)) + scaleOut(targetScale = 0.4f, animationSpec = tween(160)),
+                                    modifier = Modifier.align(Alignment.TopEnd)
                                 ) {
-                                    Text(
-                                        text = if (badgeCount > 9) "9+" else "$badgeCount",
-                                        fontSize = 9.sp,
-                                        lineHeight = 9.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .clip(CircleShape)
+                                            .background(PohDanger)
+                                            .border(1.5.dp, PohCharcoalBg, CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = if (badgeCount > 9) "9+" else "$badgeCount",
+                                            fontSize = 9.sp,
+                                            lineHeight = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                    }
                                 }
                             }
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text(
+                                text = tab.label,
+                                fontSize = 10.sp,
+                                lineHeight = 11.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = tint,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Text(
-                            text = tab.label,
-                            fontSize = 10.sp,
-                            lineHeight = 11.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = tint,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
                 }
             }
@@ -1130,8 +1284,8 @@ private fun SuperadminInvoiceCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(190.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .border(1.dp, PohBorderSubtle, RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(26.dp))
+                    .border(1.dp, PohBorderSubtle, RoundedCornerShape(26.dp))
                     .clickable { showProofZoom = true }
             )
             Spacer(modifier = Modifier.height(6.dp))
@@ -1269,8 +1423,8 @@ private fun SuperadminInvoiceCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(460.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .border(1.dp, PohBorderSubtle, RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(26.dp))
+                    .border(1.dp, PohBorderSubtle, RoundedCornerShape(26.dp))
             )
         }
     }
@@ -1859,7 +2013,7 @@ private fun SuperadminPasswordField(
                 keyboardType = KeyboardType.Password,
                 imeAction = ImeAction.Next
             ),
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(36.dp),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = PohMint,
                 unfocusedBorderColor = PohBorderGlass,
@@ -1875,7 +2029,14 @@ private fun SuperadminPasswordField(
                 cursorColor = PohMint
             ),
             textStyle = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(
+                    elevation = 10.dp,
+                    shape = RoundedCornerShape(36.dp),
+                    ambientColor = PohTealAccent.copy(alpha = 0.38f),
+                    spotColor = PohTealAccent.copy(alpha = 0.48f)
+                )
         )
         val helper = errorText ?: supportingText
         if (!helper.isNullOrBlank()) {
@@ -1896,17 +2057,54 @@ private fun SuperadminFilterChip(
     selected: Boolean,
     onClick: () -> Unit
 ) {
-    val tint = if (selected) PohMint else PohTextSecondary
+    val tint by animateColorAsState(
+        targetValue = if (selected) Color.White else PohTextSecondary,
+        animationSpec = tween(300, easing = FastOutSlowInEasing),
+        label = "liquid_superadmin_chip_tint"
+    )
+    val chipScale by animateFloatAsState(
+        targetValue = if (selected) 1.07f else 1f,
+        animationSpec = spring(dampingRatio = 0.52f, stiffness = Spring.StiffnessMediumLow),
+        label = "liquid_superadmin_chip_scale"
+    )
     Box(
         modifier = Modifier
+            .scale(chipScale)
+            .shadow(
+                elevation = if (selected) 14.dp else 6.dp,
+                shape = RoundedCornerShape(50),
+                ambientColor = PohTealAccent.copy(alpha = 0.48f),
+                spotColor = PohTealAccent.copy(alpha = 0.58f)
+            )
             .clip(RoundedCornerShape(50))
             .background(
-                if (selected) PohTealPrimary.copy(alpha = 0.30f)
-                else PohGlassFill
+                Brush.linearGradient(
+                    if (selected) {
+                        listOf(
+                            Color.White.copy(alpha = 0.30f),
+                            PohMint.copy(alpha = 0.38f),
+                            PohTealAccent.copy(alpha = 0.52f),
+                            PohTealPrimary.copy(alpha = 0.64f)
+                        )
+                    } else {
+                        listOf(
+                            PohGlassFillLight,
+                            PohGlassFill,
+                            PohTealPrimary.copy(alpha = 0.12f)
+                        )
+                    }
+                )
             )
+            .liquidBubbleSurface(50.dp)
             .border(
                 width = 1.dp,
-                color = if (selected) PohMint.copy(alpha = 0.48f) else PohBorderSubtle,
+                brush = Brush.linearGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (selected) 0.82f else 0.42f),
+                        PohMint.copy(alpha = if (selected) 0.68f else 0.34f),
+                        PohTealAccent.copy(alpha = if (selected) 0.54f else 0.26f)
+                    )
+                ),
                 shape = RoundedCornerShape(50)
             )
             .clickable(onClick = onClick)

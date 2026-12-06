@@ -489,9 +489,9 @@ private fun ProductCard(
             Box(
                 modifier = Modifier
                     .size(76.dp)
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(26.dp))
                     .background(PohGlassFill)
-                    .border(1.dp, PohBorderGlass, RoundedCornerShape(16.dp)),
+                    .border(1.dp, PohBorderGlass, RoundedCornerShape(26.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 if (imgUrl != null) {
@@ -709,9 +709,9 @@ private fun ProductEditorSheet(
                 Box(
                     modifier = Modifier
                         .size(72.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(26.dp))
                         .background(PohGlassFill)
-                        .border(1.dp, PohBorderGlass, RoundedCornerShape(16.dp)),
+                        .border(1.dp, PohBorderGlass, RoundedCornerShape(26.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     val previewModel: Any? = pickedUri ?: resolvePohImageUrl(product?.imageUrl)

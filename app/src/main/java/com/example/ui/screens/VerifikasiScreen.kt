@@ -371,9 +371,9 @@ private fun VerificationOrderCard(
             Box(
                 modifier = Modifier
                     .size(width = 86.dp, height = 112.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(22.dp))
                     .background(PohGlassFill)
-                    .border(1.dp, PohMint.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+                    .border(1.dp, PohMint.copy(alpha = 0.4f), RoundedCornerShape(22.dp))
                     .clickable(enabled = proofUrl != null, onClick = onZoomProof)
                     .testTag("zoom_proof_${order.id}"),
                 contentAlignment = Alignment.Center
@@ -592,9 +592,9 @@ fun ZoomableNetworkProofDialog(
     )
 
     val aiFlag = AiFlag.fromApi(aiResult?.flag)
-    val backdropColor = if (isDark) Color(0xF5050B09) else Color(0xF2E7F3EF)
-    val viewportBg = if (isDark) Color(0xFF0A1613) else Color(0xFFF9FDFC)
-    val chromeBg = if (isDark) Color(0xEA12231F) else Color(0xFAFFFFFF)
+    val backdropColor = if (isDark) Color(0xD903100B) else Color(0xD9E7F7EC)
+    val viewportBg = if (isDark) Color(0x8A123D2A) else Color(0xB8F4FFF7)
+    val chromeBg = if (isDark) Color(0xB8123D2E) else Color(0xC7F2FFF5)
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -637,7 +637,7 @@ fun ZoomableNetworkProofDialog(
             ) {
                 // 1. Top Frosted Header Pill
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(30.dp),
                     color = chromeBg,
                     shadowElevation = 10.dp,
                     border = BorderStroke(1.dp, PohBorderGlass),
@@ -727,7 +727,7 @@ fun ZoomableNetworkProofDialog(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(24.dp))
+                        .clip(RoundedCornerShape(34.dp))
                         .background(viewportBg)
                         .border(
                             1.2.dp,
@@ -738,7 +738,7 @@ fun ZoomableNetworkProofDialog(
                                     PohBorderSubtle
                                 )
                             ),
-                            RoundedCornerShape(24.dp)
+                            RoundedCornerShape(34.dp)
                         )
                         .pointerInput(Unit) {
                             detectTransformGestures { _, pan, zoom, _ ->
@@ -812,7 +812,7 @@ fun ZoomableNetworkProofDialog(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(10.dp)
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(RoundedCornerShape(26.dp))
                             .graphicsLayer(
                                 scaleX = smoothScale,
                                 scaleY = smoothScale,
@@ -836,7 +836,7 @@ fun ZoomableNetworkProofDialog(
                             null -> PohInfo
                         }
                         Surface(
-                            shape = RoundedCornerShape(18.dp),
+                            shape = RoundedCornerShape(28.dp),
                             color = chromeBg,
                             border = BorderStroke(1.dp, accentColor.copy(alpha = 0.40f)),
                             modifier = Modifier.fillMaxWidth()
@@ -910,7 +910,7 @@ fun ZoomableNetworkProofDialog(
                 // menampilkan gambar + kartu cek AI (+ tombol verifikasi bila ada).
                 if (onApprove != null && onReject != null) {
                     Surface(
-                        shape = RoundedCornerShape(22.dp),
+                        shape = RoundedCornerShape(32.dp),
                         color = chromeBg,
                         shadowElevation = 12.dp,
                         border = BorderStroke(1.dp, PohBorderGlass),

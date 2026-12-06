@@ -282,7 +282,7 @@ fun RingkasanScreen(
                 }
                 Surface(
                     onClick = { onJumpToTab(BottomTab.PESANAN) },
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(20.dp),
                     color = PohTealPrimary.copy(alpha = 0.16f),
                     border = BorderStroke(1.dp, PohMint.copy(alpha = 0.25f)),
                     modifier = Modifier.testTag("see_all_orders_button")
@@ -540,7 +540,7 @@ private fun TopNotificationsPeekDialog(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             contentAlignment = Alignment.TopCenter
         ) {
-            val panelShape = RoundedCornerShape(28.dp)
+            val panelShape = RoundedCornerShape(36.dp)
             Box(
                 modifier = Modifier
                     .widthIn(max = 560.dp)
@@ -555,8 +555,8 @@ private fun TopNotificationsPeekDialog(
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                if (isDark) Color(0xFA142723) else Color(0xFCFFFFFF),
-                                if (isDark) Color(0xFA0B1614) else Color(0xFAF2FAF7)
+                                if (isDark) Color(0xB81B5A40) else Color(0xD9FFFFFF),
+                                if (isDark) Color(0x8A123D2A) else Color(0xB8DCF7E5)
                             )
                         )
                     )
@@ -646,7 +646,7 @@ private fun TopNotificationsPeekDialog(
                             if (unreadCount > 0) {
                                 Surface(
                                     onClick = onMarkAllRead,
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(20.dp),
                                     color = PohTealPrimary.copy(alpha = if (isDark) 0.28f else 0.14f),
                                     border = BorderStroke(1.dp, PohMint.copy(alpha = 0.42f)),
                                     modifier = Modifier.testTag("mark_all_read_button")
@@ -715,12 +715,12 @@ private fun TopNotificationsPeekDialog(
                                     notif.stage == "H-0" -> PohWarning
                                     else -> PohMint
                                 }
-                                val itemShape = RoundedCornerShape(18.dp)
+                                val itemShape = RoundedCornerShape(28.dp)
                                 Surface(
                                     onClick = { onOpenNotification(notif) },
                                     shape = itemShape,
                                     color = if (notif.isUnread) {
-                                        if (isDark) Color(0xFF152C26) else Color(0xFFFFFFFF)
+                                        if (isDark) Color(0xB81B5A40) else Color(0xD9FFFFFF)
                                     } else {
                                         PohGlassInset
                                     },
@@ -951,9 +951,9 @@ private fun RevenueChartCard(
 
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(20.dp))
                     .background(PohGlassInset)
-                    .border(1.dp, PohBorderGlass, RoundedCornerShape(12.dp))
+                    .border(1.dp, PohBorderGlass, RoundedCornerShape(20.dp))
                     .padding(3.dp)
             ) {
                 ChartRange.entries.forEach { option ->

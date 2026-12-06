@@ -50,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -173,9 +174,9 @@ fun PohGlassDialog(
     LaunchedEffect(Unit) { visible = true }
 
     val cardScale by animateFloatAsState(
-        targetValue = if (visible) 1f else 0.93f,
+        targetValue = if (visible) 1f else 0.88f,
         animationSpec = spring(
-            dampingRatio = 0.76f,
+            dampingRatio = 0.58f,
             stiffness = Spring.StiffnessMediumLow
         ),
         label = "glass_dialog_scale"
@@ -197,7 +198,7 @@ fun PohGlassDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
-                    if (isDark) Color(0xBD040908) else Color(0x880C1F1C)
+                    if (isDark) Color(0xA603100B) else Color(0x6616602D)
                 )
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -208,25 +209,35 @@ fun PohGlassDialog(
                 .padding(horizontal = 20.dp, vertical = 24.dp),
             contentAlignment = Alignment.Center
         ) {
-            val cardShape = RoundedCornerShape(26.dp)
+            val cardShape = RoundedCornerShape(36.dp)
             Box(
                 modifier = Modifier
                     .widthIn(max = 440.dp)
                     .fillMaxWidth()
                     .graphicsLayer {
                         scaleX = cardScale
-                        scaleY = cardScale
+                        scaleY = 0.94f + (0.06f * cardScale)
+                        translationY = (1f - cardAlpha) * 42f
+                        rotationZ = (1f - cardAlpha) * -1.4f
                         alpha = cardAlpha
                     }
+                    .shadow(
+                        elevation = 28.dp,
+                        shape = cardShape,
+                        ambientColor = PohTealAccent.copy(alpha = 0.52f),
+                        spotColor = PohTealAccent.copy(alpha = 0.62f)
+                    )
                     .clip(cardShape)
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                if (isDark) Color(0xFA13231F) else Color(0xFCFFFFFF),
-                                if (isDark) Color(0xFA0B1513) else Color(0xFAF2F9F6)
+                                if (isDark) Color(0xB81B5A40) else Color(0xD9FFFFFF),
+                                if (isDark) Color(0x8A123D2A) else Color(0xB8DCF7E5),
+                                if (isDark) Color(0x73102F24) else Color(0x99CFF3DA)
                             )
                         )
                     )
+                    .liquidBubbleSurface(36.dp)
                     .drawBehind {
                         if (size.width <= 0f || size.height <= 0f) return@drawBehind
                         val r = (size.width * 0.7f).coerceAtLeast(1f)
@@ -371,13 +382,15 @@ fun PohGlassToastBanner(
     val isDark = PohThemeState.isDark
 
     Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = if (isDark) Color(0xF510201C) else Color(0xFAFFFFFF),
+        shape = RoundedCornerShape(30.dp),
+        color = if (isDark) Color(0xD9164A36) else Color(0xE6F4FFF7),
         shadowElevation = 14.dp,
         border = BorderStroke(1.1.dp, spec.borderBrush),
         modifier = modifier
             .fillMaxWidth()
             .widthIn(max = 520.dp)
+            .liquidEntrance()
+            .liquidBubbleSurface(30.dp)
             .testTag("poh_glass_toast")
     ) {
         Row(
@@ -397,9 +410,9 @@ fun PohGlassToastBanner(
             Box(
                 modifier = Modifier
                     .size(34.dp)
-                    .clip(RoundedCornerShape(11.dp))
+                    .clip(CircleShape)
                     .background(spec.badgeBg)
-                    .border(1.dp, spec.accent.copy(alpha = 0.32f), RoundedCornerShape(11.dp)),
+                    .border(1.dp, spec.accent.copy(alpha = 0.42f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -465,13 +478,15 @@ fun PohOfflineGlassBanner(
 ) {
     val isDark = PohThemeState.isDark
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = if (isDark) Color(0xF22D1219) else Color(0xFAFFF1F3),
+        shape = RoundedCornerShape(30.dp),
+        color = if (isDark) Color(0xD92D1219) else Color(0xE6FFF1F3),
         shadowElevation = 10.dp,
         border = BorderStroke(1.1.dp, PohDanger.copy(alpha = 0.65f)),
         modifier = modifier
             .fillMaxWidth()
             .widthIn(max = 520.dp)
+            .liquidEntrance()
+            .liquidBubbleSurface(30.dp)
             .testTag("offline_status_banner")
     ) {
         Row(
@@ -482,9 +497,9 @@ fun PohOfflineGlassBanner(
             Box(
                 modifier = Modifier
                     .size(30.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(CircleShape)
                     .background(PohDangerBg)
-                    .border(1.dp, PohDanger.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
+                    .border(1.dp, PohDanger.copy(alpha = 0.42f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(

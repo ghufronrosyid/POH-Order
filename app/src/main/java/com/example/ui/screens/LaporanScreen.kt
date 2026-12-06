@@ -357,7 +357,7 @@ fun LaporanScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(18.dp))
                             .background(PohTealPrimary.copy(alpha = 0.22f))
                             .padding(horizontal = 10.dp, vertical = 8.dp)
                     ) {

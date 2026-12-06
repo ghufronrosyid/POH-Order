@@ -182,7 +182,7 @@ fun AppUpdateScreen(
                 Box(
                     modifier = Modifier
                         .size(76.dp)
-                        .clip(RoundedCornerShape(24.dp))
+                        .clip(RoundedCornerShape(34.dp))
                         .background(
                             Brush.linearGradient(
                                 listOf(
@@ -191,7 +191,7 @@ fun AppUpdateScreen(
                                 )
                             )
                         )
-                        .border(1.5.dp, statusColor.copy(alpha = 0.50f), RoundedCornerShape(24.dp)),
+                        .border(1.5.dp, statusColor.copy(alpha = 0.50f), RoundedCornerShape(34.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -483,7 +483,7 @@ fun AppUpdateScreen(
 
                             UpdatePhase.NEEDS_INSTALL_PERMISSION -> {
                                 Surface(
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(22.dp),
                                     color = PohWarningBg,
                                     border = BorderStroke(1.dp, PohWarning.copy(alpha = 0.45f)),
                                     modifier = Modifier.fillMaxWidth()
@@ -545,7 +545,7 @@ fun AppUpdateScreen(
 
                             UpdatePhase.ERROR -> {
                                 Surface(
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(22.dp),
                                     color = PohDangerBg,
                                     border = BorderStroke(1.dp, PohDanger.copy(alpha = 0.45f)),
                                     modifier = Modifier.fillMaxWidth()

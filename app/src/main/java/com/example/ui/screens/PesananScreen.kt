@@ -681,8 +681,8 @@ private fun OrderDetailView(
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .size(64.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .border(1.dp, PohBorderGlass, RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(20.dp))
+                                .border(1.dp, PohBorderGlass, RoundedCornerShape(20.dp))
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Bukti Pembayaran Terlampir", style = MaterialTheme.typography.titleSmall, color = PohTextPrimary)
@@ -845,7 +845,7 @@ private fun OrderDetailView(
                                     }
                                 },
                                 enabled = !isMutating,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(22.dp),
                                 color = bg,
                                 border = BorderStroke(1.dp, c.copy(alpha = 0.65f)),
                                 modifier = Modifier
