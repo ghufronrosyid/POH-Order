@@ -740,7 +740,7 @@ private fun FloatingPillBottomNav(
     val pillShape = RoundedCornerShape(50)
     Surface(
         shape = pillShape,
-        color = PohGlassNavFill.copy(alpha = 0.58f),
+        color = PohGlassNavFill.copy(alpha = 0.42f),
         shadowElevation = 26.dp,
         border = BorderStroke(
             1.25.dp,
@@ -917,7 +917,7 @@ private fun FloatingGlassSideRail(
 ) {
     Surface(
         shape = RoundedCornerShape(36.dp),
-        color = PohGlassNavFill.copy(alpha = 0.58f),
+        color = PohGlassNavFill.copy(alpha = 0.42f),
         shadowElevation = 26.dp,
         border = BorderStroke(
             1.25.dp,

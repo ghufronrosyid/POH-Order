@@ -107,6 +107,7 @@ import com.example.ui.theme.PohAlertTone
 import com.example.ui.theme.PohBorderGlass
 import com.example.ui.theme.PohBorderSubtle
 import com.example.ui.theme.PohCharcoalBg
+import com.example.ui.theme.PohBottomNavClearance
 import com.example.ui.theme.PohDanger
 import com.example.ui.theme.PohGlassFill
 import com.example.ui.theme.PohGlassFillLight
@@ -155,11 +156,12 @@ fun SuperadminScreen(
     var confirmAction by remember { mutableStateOf<SuperadminConfirmAction?>(null) }
     val busy = state.isSuperadminLoading || state.isMutating
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
     ) {
+      Column(modifier = Modifier.fillMaxSize()) {
         SuperadminHeader(
             state = state,
             busy = busy,
@@ -252,11 +254,13 @@ fun SuperadminScreen(
             }
         }
 
+      }
+
         SuperadminBottomNav(
             state = state,
             onSelectTab = onSelectTab,
             modifier = Modifier
-                .align(Alignment.CenterHorizontally)
+                .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(horizontal = 12.dp, vertical = 12.dp)
         )
@@ -399,7 +403,7 @@ private fun SuperadminBottomNav(
 ) {
     Surface(
         shape = RoundedCornerShape(50),
-        color = PohGlassNavFill.copy(alpha = 0.58f),
+        color = PohGlassNavFill.copy(alpha = 0.42f),
         shadowElevation = 26.dp,
         border = BorderStroke(
             1.25.dp,
@@ -582,7 +586,7 @@ private fun SuperadminSummaryTab(
     val stats = state.superadminStats
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = PohBottomNavClearance),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -888,7 +892,7 @@ private fun SuperadminClientsTab(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = PohBottomNavClearance),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -1119,7 +1123,7 @@ private fun SuperadminInvoicesTab(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = PohBottomNavClearance),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -1436,7 +1440,7 @@ private fun SuperadminLeadsTab(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = PohBottomNavClearance),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -1656,7 +1660,7 @@ private fun SuperadminMoreTab(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = PohBottomNavClearance),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
