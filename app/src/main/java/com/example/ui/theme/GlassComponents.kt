@@ -132,7 +132,7 @@ val PohTopBarClearance = 82.dp
 
 /** Unified horizontal screen gutter and card radius across all 11 admin screens. */
 val PohScreenHorizontalPadding = 16.dp
-val PohCardCornerRadius = 30.dp
+val PohCardCornerRadius = 34.dp
 
 /**
  * Shared liquid entrance used by cards and glass surfaces across admin and
@@ -166,18 +166,22 @@ fun Modifier.liquidEntrance(): Modifier {
     }
 }
 
-/** Transparent green bubble sheen, rim light, and tiny trapped bubbles. */
+/**
+ * Floating transparent-green glass surface. The card/button itself is the
+ * bubble-like object: translucent fill, bright rim, and a top specular edge.
+ * No decorative bubble circles are drawn inside it.
+ */
 fun Modifier.liquidBubbleSurface(cornerRadius: Dp = PohCardCornerRadius): Modifier =
     this.drawBehind {
         if (size.width <= 0f || size.height <= 0f) return@drawBehind
-        val radiusPx = cornerRadius.toPx()
+        val radiusPx = cornerRadius.toPx().coerceAtMost(size.minDimension / 2f)
         drawRoundRect(
             brush = Brush.linearGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = if (PohThemeState.isDark) 0.20f else 0.52f),
-                    PohMint.copy(alpha = if (PohThemeState.isDark) 0.13f else 0.18f),
+                    Color.White.copy(alpha = if (PohThemeState.isDark) 0.22f else 0.54f),
+                    PohMint.copy(alpha = if (PohThemeState.isDark) 0.14f else 0.18f),
                     Color.Transparent,
-                    PohTealAccent.copy(alpha = if (PohThemeState.isDark) 0.10f else 0.12f)
+                    PohTealAccent.copy(alpha = if (PohThemeState.isDark) 0.11f else 0.12f)
                 ),
                 start = Offset(0f, 0f),
                 end = Offset(size.width, size.height)
@@ -187,92 +191,65 @@ fun Modifier.liquidBubbleSurface(cornerRadius: Dp = PohCardCornerRadius): Modifi
         drawRoundRect(
             brush = Brush.linearGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = if (PohThemeState.isDark) 0.62f else 0.88f),
-                    PohMint.copy(alpha = 0.42f),
-                    PohTealAccent.copy(alpha = 0.30f),
-                    Color.White.copy(alpha = 0.20f)
+                    Color.White.copy(alpha = if (PohThemeState.isDark) 0.72f else 0.92f),
+                    PohMint.copy(alpha = 0.50f),
+                    PohTealAccent.copy(alpha = 0.34f),
+                    Color.White.copy(alpha = 0.24f)
                 )
             ),
             cornerRadius = CornerRadius(radiusPx, radiusPx),
             style = Stroke(width = 1.25.dp.toPx())
         )
-
-        val bubbles = listOf(
-            Triple(0.10f, 0.16f, 15f),
-            Triple(0.88f, 0.22f, 10f),
-            Triple(0.78f, 0.86f, 18f),
-            Triple(0.24f, 0.92f, 8f)
+        drawArc(
+            color = Color.White.copy(alpha = if (PohThemeState.isDark) 0.78f else 0.94f),
+            startAngle = 198f,
+            sweepAngle = 104f,
+            useCenter = false,
+            topLeft = Offset(3.dp.toPx(), 3.dp.toPx()),
+            size = Size(size.width - 6.dp.toPx(), size.height - 6.dp.toPx()),
+            style = Stroke(width = 1.8.dp.toPx())
         )
-        bubbles.forEach { bubble ->
-            val center = Offset(size.width * bubble.first, size.height * bubble.second)
-            val bubbleRadius = bubble.third.dp.toPx()
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = if (PohThemeState.isDark) 0.20f else 0.46f),
-                        PohMint.copy(alpha = 0.10f),
-                        Color.Transparent
-                    ),
-                    center = center,
-                    radius = bubbleRadius
-                ),
-                radius = bubbleRadius,
-                center = center
-            )
-            drawCircle(
-                color = Color.White.copy(alpha = if (PohThemeState.isDark) 0.24f else 0.52f),
-                radius = bubbleRadius,
-                center = center,
-                style = Stroke(width = 0.8.dp.toPx())
-            )
-            drawCircle(
-                color = Color.White.copy(alpha = if (PohThemeState.isDark) 0.62f else 0.86f),
-                radius = bubbleRadius * 0.16f,
-                center = Offset(
-                    center.x - bubbleRadius * 0.34f,
-                    center.y - bubbleRadius * 0.38f
-                )
-            )
-        }
+        drawArc(
+            color = PohMint.copy(alpha = if (PohThemeState.isDark) 0.46f else 0.58f),
+            startAngle = 24f,
+            sweepAngle = 96f,
+            useCenter = false,
+            topLeft = Offset(4.dp.toPx(), 4.dp.toPx()),
+            size = Size(size.width - 8.dp.toPx(), size.height - 8.dp.toPx()),
+            style = Stroke(width = 1.3.dp.toPx())
+        )
     }
 
+/**
+ * Gentle levitation for primary actions. Cards intentionally do not float
+ * forever in lists; they settle in with [liquidEntrance] and keep a soft
+ * under-shadow so the screen stays calm and readable.
+ */
 @Composable
-private fun LiquidBubbleBackdropLayer() {
+fun Modifier.liquidFloat(amplitudeDp: Float = 2.2f): Modifier {
+    val infinite = rememberInfiniteTransition(label = "liquid_float")
+    val offset by infinite.animateFloat(
+        initialValue = -amplitudeDp,
+        targetValue = amplitudeDp,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "liquid_float_offset"
+    )
+    val density = LocalDensity.current.density
+    return this.graphicsLayer {
+        translationY = offset * density
+        scaleX = 1f + (offset / 420f)
+        scaleY = 1f - (offset / 520f)
+    }
+}
+
+@Composable
+private fun LiquidBackdropLayer() {
     val isDark = PohThemeState.isDark
-    val infinite = rememberInfiniteTransition(label = "liquid_bubble_backdrop")
-    val drift by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 9000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "liquid_bubble_drift"
-    )
-    val pulse by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "liquid_bubble_pulse"
-    )
-    val rise by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 18000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "liquid_bubble_rise"
-    )
-
     Canvas(modifier = Modifier.fillMaxSize()) {
-        val width = size.width
-        val height = size.height
-        if (width <= 0f || height <= 0f) return@Canvas
-
+        if (size.width <= 0f || size.height <= 0f) return@Canvas
         drawRect(
             brush = Brush.verticalGradient(
                 colors = if (isDark) {
@@ -282,101 +259,18 @@ private fun LiquidBubbleBackdropLayer() {
                 }
             )
         )
-
-        val blobs = listOf(
-            Triple(0.08f, 0.04f, 0.72f),
-            Triple(0.96f, 0.34f, 0.62f),
-            Triple(0.18f, 0.92f, 0.68f),
-            Triple(0.82f, 0.96f, 0.54f)
-        )
-        blobs.forEachIndexed { index, blob ->
-            val center = Offset(
-                x = width * blob.first + ((drift - 0.5f) * width * if (index % 2 == 0) 0.07f else -0.07f),
-                y = height * blob.second + ((pulse - 0.5f) * height * 0.035f)
-            )
-            val radius = width * blob.third * (0.96f + (0.07f * pulse))
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        PohTealAccent.copy(alpha = if (isDark) 0.30f else 0.22f),
-                        PohMint.copy(alpha = if (isDark) 0.14f else 0.16f),
-                        Color.Transparent
-                    ),
-                    center = center,
-                    radius = radius
+        drawRect(
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    PohTealAccent.copy(alpha = if (isDark) 0.16f else 0.12f),
+                    Color.Transparent,
+                    PohMint.copy(alpha = if (isDark) 0.08f else 0.10f),
+                    Color.Transparent
                 ),
-                radius = radius,
-                center = center
+                start = Offset(0f, 0f),
+                end = Offset(size.width, size.height)
             )
-        }
-
-        val bubbles = listOf(
-            Triple(0.12f, 0.18f, 34f),
-            Triple(0.82f, 0.12f, 22f),
-            Triple(0.68f, 0.30f, 13f),
-            Triple(0.24f, 0.42f, 18f),
-            Triple(0.92f, 0.52f, 42f),
-            Triple(0.08f, 0.66f, 26f),
-            Triple(0.42f, 0.74f, 12f),
-            Triple(0.74f, 0.82f, 30f),
-            Triple(0.30f, 0.94f, 20f),
-            Triple(0.58f, 0.08f, 10f),
-            Triple(0.48f, 0.54f, 9f),
-            Triple(0.16f, 0.84f, 11f)
         )
-        bubbles.forEachIndexed { index, bubble ->
-            val speed = 0.10f + ((index % 4) * 0.035f)
-            val wrappedY = ((bubble.second - (rise * speed)) % 1f + 1f) % 1f
-            val wobble = sin((rise * 6.28318f) + (index * 1.37f)) * 14.dp.toPx()
-            val center = Offset(
-                x = width * bubble.first + wobble,
-                y = height * wrappedY
-            )
-            val radius = bubble.third.dp.toPx() * (0.92f + (0.14f * pulse))
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = if (isDark) 0.20f else 0.52f),
-                        PohMint.copy(alpha = if (isDark) 0.16f else 0.22f),
-                        PohTealAccent.copy(alpha = if (isDark) 0.07f else 0.10f),
-                        Color.Transparent
-                    ),
-                    center = center,
-                    radius = radius
-                ),
-                radius = radius,
-                center = center
-            )
-            drawCircle(
-                color = Color.White.copy(alpha = if (isDark) 0.34f else 0.72f),
-                radius = radius,
-                center = center,
-                style = Stroke(width = 1.dp.toPx())
-            )
-            drawCircle(
-                color = PohMint.copy(alpha = if (isDark) 0.28f else 0.42f),
-                radius = radius * 0.82f,
-                center = center,
-                style = Stroke(width = 0.7.dp.toPx())
-            )
-            drawCircle(
-                color = Color.White.copy(alpha = if (isDark) 0.78f else 0.94f),
-                radius = radius * 0.15f,
-                center = Offset(
-                    center.x - radius * 0.36f,
-                    center.y - radius * 0.40f
-                )
-            )
-            drawArc(
-                color = Color.White.copy(alpha = if (isDark) 0.56f else 0.84f),
-                startAngle = 198f,
-                sweepAngle = 92f,
-                useCenter = false,
-                topLeft = Offset(center.x - radius * 0.86f, center.y - radius * 0.86f),
-                size = Size(radius * 1.72f, radius * 1.72f),
-                style = Stroke(width = 1.6.dp.toPx())
-            )
-        }
     }
 }
 
@@ -700,7 +594,7 @@ fun DarkGlassBackdrop(
             .fillMaxSize()
             .background(PohCharcoalBg)
     ) {
-        LiquidBubbleBackdropLayer()
+        LiquidBackdropLayer()
         content()
     }
 }
@@ -921,10 +815,10 @@ fun GlassIconBadge(
                 scaleY = 0.72f + (0.28f * value)
                 translationY = (1f - value.coerceIn(0f, 1f)) * 10f
             }
-            .shadow(12.dp, CircleShape, ambientColor = animatedTint, spotColor = animatedTint)
-            .clip(CircleShape)
+            .shadow(14.dp, RoundedCornerShape(size * 0.36f), ambientColor = animatedTint, spotColor = animatedTint)
+            .clip(RoundedCornerShape(size * 0.36f))
             .background(
-                Brush.radialGradient(
+                Brush.linearGradient(
                     listOf(
                         Color.White.copy(alpha = if (PohThemeState.isDark) 0.34f else 0.72f),
                         animatedBg,
@@ -933,8 +827,8 @@ fun GlassIconBadge(
                     )
                 )
             )
-            .liquidBubbleSurface(size / 2)
-            .border(1.dp, animatedTint.copy(alpha = 0.48f), CircleShape),
+            .liquidBubbleSurface(size * 0.36f)
+            .border(1.dp, animatedTint.copy(alpha = 0.48f), RoundedCornerShape(size * 0.36f)),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -1213,10 +1107,11 @@ fun GlassPrimaryButton(
         ),
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
         modifier = modifier
+            .liquidFloat()
             .pressScaleFeedback(interactionSource, pressedScale = 0.965f)
             .height(52.dp)
             .shadow(
-                elevation = if (enabled) 16.dp else 4.dp,
+                elevation = if (enabled) 20.dp else 4.dp,
                 shape = RoundedCornerShape(50),
                 ambientColor = animatedContainer.copy(alpha = 0.58f),
                 spotColor = animatedContainer.copy(alpha = 0.68f)
