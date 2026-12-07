@@ -405,7 +405,7 @@ private fun SuperadminBottomNav(
             1.25.dp,
             Brush.linearGradient(
                 listOf(
-                    Color.White.copy(alpha = 0.72f),
+                    PohMint.copy(alpha = 0.50f),
                     PohMint.copy(alpha = 0.58f),
                     PohTealAccent.copy(alpha = 0.34f),
                     PohBorderSubtle
@@ -475,7 +475,7 @@ private fun SuperadminBottomNav(
                         width = 1.25.dp,
                         brush = Brush.linearGradient(
                             listOf(
-                                Color.White.copy(alpha = 0.88f),
+                                PohMint.copy(alpha = 0.58f),
                                 PohMint.copy(alpha = 0.72f),
                                 Color(0xFFFF6482).copy(alpha = 0.30f),
                                 PohTealAccent.copy(alpha = 0.64f)

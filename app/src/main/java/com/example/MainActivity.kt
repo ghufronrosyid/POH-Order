@@ -746,7 +746,7 @@ private fun FloatingPillBottomNav(
             1.25.dp,
             Brush.linearGradient(
                 listOf(
-                    Color.White.copy(alpha = 0.72f),
+                    PohMint.copy(alpha = 0.50f),
                     PohMint.copy(alpha = 0.58f),
                     PohTealAccent.copy(alpha = 0.34f),
                     PohBorderSubtle
@@ -816,7 +816,7 @@ private fun FloatingPillBottomNav(
                         width = 1.25.dp,
                         brush = Brush.linearGradient(
                             listOf(
-                                Color.White.copy(alpha = 0.88f),
+                                PohMint.copy(alpha = 0.58f),
                                 PohMint.copy(alpha = 0.72f),
                                 Color(0xFFFF6482).copy(alpha = 0.30f),
                                 PohTealAccent.copy(alpha = 0.64f)
@@ -933,7 +933,7 @@ private fun FloatingGlassSideRail(
             1.25.dp,
             Brush.linearGradient(
                 listOf(
-                    Color.White.copy(alpha = 0.68f),
+                    PohMint.copy(alpha = 0.48f),
                     PohMint.copy(alpha = 0.52f),
                     PohTealAccent.copy(alpha = 0.32f)
                 )
@@ -1002,7 +1002,7 @@ private fun FloatingGlassSideRail(
                         width = 1.25.dp,
                         brush = Brush.linearGradient(
                             listOf(
-                                Color.White.copy(alpha = 0.88f),
+                                PohMint.copy(alpha = 0.58f),
                                 PohMint.copy(alpha = 0.72f),
                                 Color(0xFFFF6482).copy(alpha = 0.30f),
                                 PohTealAccent.copy(alpha = 0.64f)

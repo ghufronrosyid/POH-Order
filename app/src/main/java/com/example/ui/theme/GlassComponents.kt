@@ -178,7 +178,7 @@ fun Modifier.liquidBubbleSurface(cornerRadius: Dp = PohCardCornerRadius): Modifi
         drawRoundRect(
             brush = Brush.linearGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = if (PohThemeState.isDark) 0.22f else 0.54f),
+                    Color.White.copy(alpha = if (PohThemeState.isDark) 0.10f else 0.34f),
                     PohMint.copy(alpha = if (PohThemeState.isDark) 0.14f else 0.18f),
                     Color.Transparent,
                     PohTealAccent.copy(alpha = if (PohThemeState.isDark) 0.11f else 0.12f)
@@ -191,32 +191,13 @@ fun Modifier.liquidBubbleSurface(cornerRadius: Dp = PohCardCornerRadius): Modifi
         drawRoundRect(
             brush = Brush.linearGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = if (PohThemeState.isDark) 0.72f else 0.92f),
-                    PohMint.copy(alpha = 0.50f),
-                    PohTealAccent.copy(alpha = 0.34f),
-                    Color.White.copy(alpha = 0.24f)
+                    PohMint.copy(alpha = if (PohThemeState.isDark) 0.42f else 0.50f),
+                    PohTealAccent.copy(alpha = 0.30f),
+                    PohMint.copy(alpha = 0.18f)
                 )
             ),
             cornerRadius = CornerRadius(radiusPx, radiusPx),
             style = Stroke(width = 1.25.dp.toPx())
-        )
-        drawArc(
-            color = Color.White.copy(alpha = if (PohThemeState.isDark) 0.78f else 0.94f),
-            startAngle = 198f,
-            sweepAngle = 104f,
-            useCenter = false,
-            topLeft = Offset(3.dp.toPx(), 3.dp.toPx()),
-            size = Size(size.width - 6.dp.toPx(), size.height - 6.dp.toPx()),
-            style = Stroke(width = 1.8.dp.toPx())
-        )
-        drawArc(
-            color = PohMint.copy(alpha = if (PohThemeState.isDark) 0.46f else 0.58f),
-            startAngle = 24f,
-            sweepAngle = 96f,
-            useCenter = false,
-            topLeft = Offset(4.dp.toPx(), 4.dp.toPx()),
-            size = Size(size.width - 8.dp.toPx(), size.height - 8.dp.toPx()),
-            style = Stroke(width = 1.3.dp.toPx())
         )
     }
 
@@ -650,10 +631,10 @@ fun GlassCard(
                 .liquidEntrance()
                 .pressScaleFeedback(interactionSource, pressedScale = 0.982f)
                 .shadow(
-                    elevation = 18.dp,
+                    elevation = 22.dp,
                     shape = shape,
-                    ambientColor = PohTealAccent.copy(alpha = 0.42f),
-                    spotColor = PohTealAccent.copy(alpha = 0.52f)
+                    ambientColor = Color.Black.copy(alpha = 0.46f),
+                    spotColor = PohTealAccent.copy(alpha = 0.42f)
                 )
                 .clip(shape)
                 .background(bgBrush)
@@ -672,10 +653,10 @@ fun GlassCard(
             modifier = modifier
                 .liquidEntrance()
                 .shadow(
-                    elevation = 16.dp,
+                    elevation = 20.dp,
                     shape = shape,
-                    ambientColor = PohTealAccent.copy(alpha = 0.36f),
-                    spotColor = PohTealAccent.copy(alpha = 0.46f)
+                    ambientColor = Color.Black.copy(alpha = 0.42f),
+                    spotColor = PohTealAccent.copy(alpha = 0.38f)
                 )
                 .clip(shape)
                 .background(bgBrush)
@@ -1111,10 +1092,10 @@ fun GlassPrimaryButton(
             .pressScaleFeedback(interactionSource, pressedScale = 0.965f)
             .height(52.dp)
             .shadow(
-                elevation = if (enabled) 20.dp else 4.dp,
+                elevation = if (enabled) 22.dp else 4.dp,
                 shape = RoundedCornerShape(50),
-                ambientColor = animatedContainer.copy(alpha = 0.58f),
-                spotColor = animatedContainer.copy(alpha = 0.68f)
+                ambientColor = Color.Black.copy(alpha = 0.44f),
+                spotColor = animatedContainer.copy(alpha = 0.50f)
             )
             .clip(RoundedCornerShape(50))
             .background(
@@ -1132,9 +1113,9 @@ fun GlassPrimaryButton(
                 width = 1.dp,
                 brush = Brush.linearGradient(
                     listOf(
-                        Color.White.copy(alpha = 0.72f),
-                        PohMint.copy(alpha = 0.58f),
-                        PohTealAccent.copy(alpha = 0.42f)
+                        PohMint.copy(alpha = 0.52f),
+                        PohTealAccent.copy(alpha = 0.38f),
+                        PohMint.copy(alpha = 0.24f)
                     )
                 ),
                 shape = RoundedCornerShape(50)
@@ -1213,10 +1194,10 @@ fun GlassOutlinedButton(
             .pressScaleFeedback(interactionSource, pressedScale = 0.965f)
             .height(52.dp)
             .shadow(
-                elevation = if (enabled) 12.dp else 3.dp,
+                elevation = if (enabled) 16.dp else 3.dp,
                 shape = RoundedCornerShape(50),
-                ambientColor = animatedTint.copy(alpha = 0.42f),
-                spotColor = animatedTint.copy(alpha = 0.52f)
+                ambientColor = Color.Black.copy(alpha = 0.38f),
+                spotColor = animatedTint.copy(alpha = 0.42f)
             )
             .clip(RoundedCornerShape(50))
             .background(
@@ -1345,7 +1326,7 @@ fun GlassSegmentedControl(
                     width = 1.25.dp,
                     brush = Brush.linearGradient(
                         listOf(
-                            Color.White.copy(alpha = 0.86f),
+                            PohMint.copy(alpha = 0.58f),
                             PohMint.copy(alpha = 0.72f),
                             Color(0xFFFF6482).copy(alpha = 0.30f),
                             PohTealAccent.copy(alpha = 0.62f)
