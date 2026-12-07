@@ -399,8 +399,8 @@ private fun SuperadminBottomNav(
 ) {
     Surface(
         shape = RoundedCornerShape(50),
-        color = PohGlassNavFill,
-        shadowElevation = 22.dp,
+        color = PohGlassNavFill.copy(alpha = 0.58f),
+        shadowElevation = 26.dp,
         border = BorderStroke(
             1.25.dp,
             Brush.linearGradient(
@@ -463,10 +463,10 @@ private fun SuperadminBottomNav(
                     .background(
                         Brush.linearGradient(
                             listOf(
-                                Color.White.copy(alpha = 0.30f),
-                                PohMint.copy(alpha = 0.34f),
-                                PohTealAccent.copy(alpha = 0.46f),
-                                PohTealPrimary.copy(alpha = 0.58f)
+                                Color.White.copy(alpha = 0.20f),
+                                PohMint.copy(alpha = 0.20f),
+                                PohTealAccent.copy(alpha = 0.26f),
+                                PohTealPrimary.copy(alpha = 0.34f)
                             )
                         )
                     )
@@ -529,7 +529,7 @@ private fun SuperadminBottomNav(
                                     imageVector = superadminTabIcon(tab),
                                     contentDescription = tab.label,
                                     tint = tint,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(26.dp)
                                 )
                                 androidx.compose.animation.AnimatedVisibility(
                                     visible = badgeCount > 0,
@@ -558,16 +558,6 @@ private fun SuperadminBottomNav(
                                     }
                                 }
                             }
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Text(
-                                text = tab.label,
-                                fontSize = 10.sp,
-                                lineHeight = 11.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = tint,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
                     }
                 }
